@@ -267,6 +267,9 @@ h1{font:400 clamp(35px,10vw,62px)/1.04 var(--big);letter-spacing:-.012em;padding
 .file{display:grid;grid-template-columns:minmax(0,1fr) 44px;border-top:2px solid var(--ink);align-items:center;gap:8px}
 .file>button:first-child{padding:14px 0;width:100%}
 
+/* ---------- narrower iPhones: keep both buttons of a row on one line ---------- */
+@media (max-width:385px){.row .acts{gap:7px}.row .acts .btn{padding-inline:12px}}
+
 /* ---------- very small phones ---------- */
 @media (max-width:359px){
   .row{grid-template-columns:58px minmax(0,1fr);gap:11px}
@@ -972,7 +975,7 @@ const shelfCard = e => {
 function welcome() {
   const n = state.picks.size;
   return `<h1>What are you reading?</h1><p class="lede">Tap every series you follow. You'll set your chapter next, and new ones will show up here.</p>
-    <div class="bar"><div class="line"><label class="field">${ico('browse')}<span class="vh">Search by title</span><input id="wq" type="search" placeholder="Search by title" value="${esc(state.wq || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label></div>
+    ${installTip()}<div class="bar"><div class="line"><label class="field">${ico('browse')}<span class="vh">Search by title</span><input id="wq" type="search" placeholder="Search by title" value="${esc(state.wq || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label></div>
     ${kindChips()}<div><button class="btn bare" data-act="sheet" data-k="settings">Bring my list from another device or site</button></div></div>
     <div id="results">${results()}</div>
     <div class="dock" id="dock"${n ? '' : ' hidden'}><span>${n} picked</span><button class="btn" data-act="setup">Set my chapters</button></div>`;
@@ -1031,10 +1034,16 @@ const standalone = () => navigator.standalone || matchMedia('(display-mode: stan
 let installer = null;
 addEventListener('beforeinstallprompt', ev => { ev.preventDefault(); installer = ev; if (state.tab === 'updates' && drawn && !sheetOn() && !book && !win) render(); });
 addEventListener('appinstalled', () => { installer = null; db.set.tip = true; save(); if (!sheetOn() && !book && !win) render(); toast('Installed. Open it from its icon from now on.'); });
+const applePhone = () => /iPhone|iPad/i.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 function installTip() {
-  const ua = navigator.userAgent, ios = /iPhone|iPad/i.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1, phone = ios || /Android/i.test(ua);
+  const ios = applePhone(), phone = ios || /Android/i.test(navigator.userAgent), empty = !entries().length;
   if (db.set.tip || standalone() || !/^https?:/.test(location.protocol) || !phone && !installer) return '';
-  return `<div class="note" style="margin-top:34px"><h3>${phone ? 'Keep it on your Home Screen' : 'Put it on this computer'}</h3><p>${ios ? 'In Safari, tap Share, then Add to Home Screen. ' : installer ? '' : 'Open the browser menu, then tap Add to Home screen. '}${phone ? 'It opens full screen like any other app, and your list is safer there than in a browser tab.' : 'It gets its own window and icon, like any other program.'}</p><div class="acts">${installer ? '<button class="btn solid" data-act="install">Install</button>' : ''}<button class="btn" data-act="tip">${installer ? 'Not now' : 'Got it'}</button></div></div>`;
+  // On an iPhone the Home Screen copy has storage of its own, so the best time to add it is before there is a list.
+  const [title, text] = ios && empty ? ['Add it to your Home Screen first', "In Safari, tap Share, then Add to Home Screen, and open it from there. Safari and the Home Screen keep separate lists, so start in the one you'll use."]
+    : ios ? ['Keep it on your Home Screen', 'In Safari, tap Share, then Add to Home Screen. The Home Screen keeps a list of its own, so save a backup first and restore it there, in Settings.']
+    : phone ? ['Keep it on your Home Screen', `${installer ? '' : 'Open the browser menu, then tap Add to Home screen. '}It opens full screen like any other app, with the same list.`]
+    : ['Put it on this computer', 'It gets its own window and icon, like any other program, with the same list.'];
+  return `<div class="note" style="margin-top:${empty ? 18 : 34}px"><h3>${title}</h3><p>${text}</p><div class="acts">${installer ? '<button class="btn solid" data-act="install">Install</button>' : ios && !empty ? '<button class="btn solid" data-act="export">Save a backup</button>' : ''}<button class="btn" data-act="tip">${installer ? 'Not now' : ios && empty ? "I'll use it in Safari" : 'Got it'}</button></div></div>`;
 }
 
 /* ---------- drawing ---------- */
