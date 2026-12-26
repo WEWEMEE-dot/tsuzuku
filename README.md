@@ -9,7 +9,9 @@ A personal manga tracker. It keeps your place in every series, spots new chapter
 - **On a phone:** open the link, then use Share, Add to Home Screen.
 - **On a computer:** open the link, then press Install in the app or in the address bar.
 
-There is nothing to install and no server. Your list is saved in the browser you use. To share one list between devices, turn on syncing in Settings.
+To bring a list from MangaPin, ComicK, MyAnimeList or AniList, open Settings and choose the file or type the AniList name.
+
+There is no account and no server. Your list is saved in the browser you use. To share one list between devices, turn on syncing in Settings.
 
 ## Where things come from
 

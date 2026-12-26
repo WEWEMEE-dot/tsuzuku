@@ -218,6 +218,20 @@ h1{font:400 clamp(35px,10vw,62px)/1.04 var(--big);letter-spacing:-.012em;padding
 .stack{display:grid;gap:12px}
 .opt{display:flex;justify-content:space-between;align-items:center;gap:14px;min-height:48px}
 .opt input{width:26px;height:26px;accent-color:var(--spot);flex:none}
+.how{display:grid;gap:8px;margin:0 0 14px;padding:0;list-style:none;color:var(--soft)}
+.how b{display:block;color:var(--ink)}
+.pairs{list-style:none;margin:0;padding:0;width:100%}.note details{width:100%}
+.pairs li{border-top:1px solid var(--line)}
+.pairs button{display:grid;gap:2px;width:100%;min-height:52px;padding:8px 0;text-align:left;align-content:center}
+.pairs span{color:var(--soft)}
+.which{width:100%;border-top:1px solid var(--line);padding:12px 0 2px}
+.which p{color:var(--soft)}
+.which label{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 0;cursor:pointer}
+.which input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--spot)}
+.which .mini{width:44px;flex:none}.which .mini .cov span{display:none}
+.which b,.which small{display:block;overflow-wrap:anywhere}
+.which small{font-size:14px;line-height:1.35;color:var(--soft)}
+.note details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700;text-decoration:underline;text-underline-offset:4px}
 .setrow{display:grid;grid-template-columns:50px minmax(0,1fr);gap:12px;padding:12px 0;border-top:2px solid var(--line);align-items:center}
 .setrow b.two{font-weight:900}
 .setrow .line{margin-top:7px}
@@ -387,12 +401,17 @@ const STATES = { releasing: 'Ongoing', completed: 'Complete', hiatus: 'On hiatus
 const KEY = 'tsuzuku.v1';
 const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, kind: 'all', view: 'grid', sort: 'unread', tip: false }, at: { check: 0 } });
 
+/* A damaged or hand-edited file must not trip the rest of the app. */
+function tidy(d) {
+  for (const [id, e] of Object.entries(d.lib)) if (!/^\d+$/.test(id) || typeof e?.t !== 'string') delete d.lib[id]; else { e.id = +id; if (!LISTS[e.list]) e.list = 'reading'; e.ch = +e.ch || 0; }
+  return d;
+}
 let seen = null, saveTimer = 0;   // `seen` is what storage held when this page last read or wrote it
 function load() {
   const b = blank();
   try {
     const d = JSON.parse(seen = localStorage.getItem(KEY));
-    if (d && d.lib) return { ...b, ...d, set: { ...b.set, ...d.set }, at: { ...b.at, ...d.at } };
+    if (d && d.lib) return tidy({ ...b, ...d, set: { ...b.set, ...d.set }, at: { ...b.at, ...d.at } });
   } catch { /* first visit, or storage is off */ }
   return b;
 }
@@ -410,10 +429,20 @@ function save(now) {
   const write = () => {
     saveTimer = 0;
     if (stamp()) nudge();
+    takeIn();                             // another window may have saved in between: join the two, don't write over it
     try { localStorage.setItem(KEY, seen = JSON.stringify(db)); }
     catch { toast('This browser could not save. Make a backup in Settings.'); }
   };
   now ? write() : saveTimer = setTimeout(write, 120);
+}
+
+/* Joins in what storage holds, if someone else wrote it. With `prefs`, their settings count too. */
+function takeIn(prefs) {
+  let raw = null, far = null; try { raw = localStorage.getItem(KEY); if (raw && raw !== seen) far = JSON.parse(raw); } catch { return false; }
+  if (!far?.lib) return false;
+  seen = raw; stamp(); mergeIn(far); if (prefs) { Object.assign(db.set, far.set); db.at.check = Math.max(db.at.check || 0, far.at?.check || 0); }
+  if (prefs && printOf(far) !== printOf(db)) save();
+  return true;
 }
 
 const entries = list => Object.values(db.lib).filter(e => !list || e.list === list);
@@ -890,7 +919,7 @@ const screens = {
     const total = due.reduce((n, e) => n + left(e), 0), clear = reading.filter(e => !left(e));
     const all = state.scope === 'all';
     const head = all ? 'Fresh for everyone' : total ? `${count(total, 'chapter')} to read` : reading.length ? "You're all caught up" : 'Nothing in progress';
-    return `<h1>${head}</h1><div id="status" class="status" role="status"></div><div id="meter"></div>
+    return `<h1>${head}</h1><div id="status" class="status" role="status"></div><div id="meter"></div>${impNote()}
       <div class="bar"><div class="chips" role="group" aria-label="Show"><button class="chip" data-act="scope" data-k="mine" aria-pressed="${!all}">Yours</button><button class="chip" data-act="scope" data-k="all" aria-pressed="${all}">Everyone</button></div></div>
       ${all ? `<div id="everyone">${everyoneHtml()}</div>` : `
       ${due.length ? `<ul class="rows">${due.map(row).join('')}</ul>` : reading.length ? `<p class="lede">New chapters for the ${count(reading.length, 'series', 'series')} you're reading will show up here.</p>` : `<div class="note"><h3>Start something</h3><p>Open a series from your plan-to-read list, or find one in Browse, and tap Start reading.</p><a class="btn solid" href="#library" data-act="tab" data-k="library">Open my library</a></div>`}
@@ -930,7 +959,7 @@ const screens = {
     const all = entries();
     if (!all.length) return `<h1>Your library</h1><div class="note"><h3>It's empty so far</h3><p>Pick what you're reading, or bring a list you already have.</p><div class="acts"><a class="btn solid" href="#updates" data-act="tab" data-k="updates">Pick series</a><button class="btn" data-act="sheet" data-k="settings">Import a list</button></div></div>`;
     const S = state.shelf, sorts = { unread: 'Unread first', read: 'Last read', title: 'Title', added: 'Last added', score: 'My score' };
-    return `<h1>Your library</h1><div class="bar">
+    return `<h1>Your library</h1>${impNote()}<div class="bar">
       <div class="chips" role="group" aria-label="List">${Object.entries(LISTS).map(([k, n]) => `<button class="chip" data-act="shelf" data-k="${k}" aria-pressed="${S === k}">${n} <b>${all.filter(e => e.list === k).length}</b></button>`).join('')}</div>
       <div class="line">${all.length > 8 ? `<label class="field">${ico('browse')}<span class="vh">Find in your library</span><input id="find" type="search" placeholder="Find" value="${esc(state.find)}" autocomplete="off"></label>` : ''}
       <label class="field"><span class="vh">Sort by</span><select data-change="sort">${Object.entries(sorts).map(([k, n]) => `<option value="${k}"${db.set.sort === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div></div>
@@ -961,7 +990,7 @@ function results() {
   }
   const S = state.shelf, find = squash(state.find);
   const by = { unread: (a, b) => left(b) > 0 && left(a) > 0 ? left(a) - left(b) || a.t.localeCompare(b.t) : (left(b) > 0) - (left(a) > 0) || a.t.localeCompare(b.t), read: (a, b) => (b.read || 0) - (a.read || 0), title: (a, b) => a.t.localeCompare(b.t), added: (a, b) => b.added - a.added, score: (a, b) => b.score - a.score || a.t.localeCompare(b.t) }[db.set.sort];
-  const list = entries().filter(e => e.list === S && (!find || squash(e.t + ' ' + e.nt).includes(find))).sort(by);
+  const list = entries().filter(e => e.list === S && (!find || squash(`${e.t} ${e.nt} ${e.aka || ''}`).includes(find))).sort(by);
   return `${list.length ? `<div class="grid">${list.map(shelfCard).join('')}</div>${endMark()}` : `<p class="lede">${find ? 'Nothing here by that name.' : { reading: "Nothing in progress. Open any series and tap Start reading.", plan: 'Save series here from New or Browse with the + button.', hold: 'Series you pause go here.', done: 'Series you finish go here.', dropped: 'Series you give up on go here.' }[S]}</p>`}`;
 }
 
@@ -1127,11 +1156,13 @@ function shutSheet() {
 async function openDetail(id) {
   state.open = id;
   let s = known.get(id) || (mine(id) ? { ...mine(id), ch: mine(id).base, by: [], desc: '' } : null);
+  let drawn = false;
   const draw = () => {
+    const y = drawn && $('.pane')?.scrollTop || 0; drawn = true;             // the full record may arrive while you're already scrolling
     const when = s.start ? (s.end && s.st === 'completed' ? [s.start.slice(0, 4), s.end.slice(0, 4)].filter((y, i, a) => a.indexOf(y) === i).join(' to ') : `since ${Date.parse(s.start) < Date.now() - 300 * DAY ? s.start.slice(0, 4) : niceDate(s.start, s.rough)}`) : '';
-    sheet('', `<div class="hero">${cov(s, '(min-width:760px) 190px, 34vw', 360)}<div><h2 class="${s.t.length > 46 ? 'long' : ''}">${esc(s.t)}</h2>${s.nt && s.nt !== s.t ? `<p>${esc(s.nt)}</p>` : ''}<p>${KINDS[s.type] || 'Manga'}${s.by?.length ? ' by ' + esc(s.by.slice(0, 2).join(' and ')) : ''}<br>${STATES[s.st] || ''} ${when}</p></div></div>
+    sheet('', `<div class="hero">${cov(s, '(min-width:760px) 190px, 34vw', 360)}<div><h2 class="${s.t.length > 46 ? 'long' : ''}">${esc(s.t)}</h2>${s.nt && s.nt !== s.t ? `<p>${esc(s.nt)}</p>` : ''}${mine(id)?.aka ? `<p>You had it as ${esc(mine(id).aka)}</p>` : ''}<p>${KINDS[s.type] || 'Manga'}${s.by?.length ? ' by ' + esc(s.by.slice(0, 2).join(' and ')) : ''}<br>${STATES[s.st] || ''} ${when}</p></div></div>
       <div id="dTrack"></div><div id="dLinks"></div><div id="dAbout"></div><div id="dMore"></div>`, s.t);
-    paintTrack(id, s); paintLinks(id, s); paintAbout(id, s);
+    paintTrack(id, s); paintLinks(id, s); paintAbout(id, s); if (y) $('.pane').scrollTop = y;
   };
   if (s) draw(); else sheet('', '<div class="hero wait"><div class="cov"></div><div></div></div>', 'Series');
   if (!s?.full) {
@@ -1242,50 +1273,244 @@ function openSettings() {
     <h3 class="sec">Where the data comes from</h3><p class="lede">Series, covers and official links: <a href="https://mangabaka.org" target="_blank" rel="noopener">MangaBaka</a> and its sources, shared under CC BY-NC-SA 4.0. New chapters: what readers log on <a href="https://anilist.co" target="_blank" rel="noopener">AniList</a>. That can run ahead of the free official English release by a few days, or a few chapters on sites with early access. If yours is behind, say so on the page of that series.</p>
     <p class="lede" style="padding-top:10px">This is a personal tool. It hosts no chapters. Read here shows the publisher's own page inside the app; the other Read buttons open official sites or links you add.</p>
     <div class="acts" style="margin-top:26px"><button class="btn bare" data-act="wipe">Delete everything in this app</button></div>`);
+  if (state.jump) { $('#' + state.jump)?.previousElementSibling.scrollIntoView(); state.jump = ''; }
 }
+
+/* The report stays until you say it's done, also when the phone closes the app in between. */
+const keepReport = () => { try { const j = state.imp; j?.put && !j.busy ? localStorage.setItem('tsuzuku.imp', JSON.stringify({ ...j, msg: '' })) : localStorage.removeItem('tsuzuku.imp'); } catch { /* storage is off or full: the report lasts until the app closes */ } };
+const readReport = () => { try { const j = JSON.parse(localStorage.getItem('tsuzuku.imp')); return j?.put && j.items && j.check ? j : null; } catch { return null; } };
+state.imp = readReport();
+const tell = msg => { if (state.imp?.busy) return toast(msg); state.imp = { ...(state.imp?.put && !state.imp.busy ? state.imp : {}), msg }; paintImport(); };
+const openAsks = r => (r?.check || []).filter(c => !c.done && mine(c.now));          // questions you haven't answered yet
+const impLine = () => state.imp?.total ? `Bringing in your list: ${state.imp.done} of ${state.imp.total}` : '';
+const impNote = () => { if (state.imp?.busy && !state.imp.quiet) return `<p class="lede" id="impline" role="status">${impLine()}</p>`; const n = openAsks(state.imp).length; return n ? `<div class="note"><h3>${n === 1 ? '1 imported series needs' : `${n} imported series need`} a look</h3><p>${n === 1 ? "It wasn't a sure match." : "They weren't a sure match."}</p><div class="acts"><button class="btn solid" data-act="impsee">Check ${n === 1 ? 'it' : 'them'}</button></div></div>` : ''; };
 
 function importHtml() {
   const j = state.imp;
   if (j?.busy) return `<div class="note"><h3>Matching ${j.done} of ${j.total}</h3><div class="meter" style="width:100%"><i style="width:${j.total ? j.done / j.total * 100 : 0}%"></i></div><p>You can close this and keep using the app.</p></div>`;
-  return `${j ? `<div class="note"><h3>${esc(j.msg)}</h3>${j.miss?.length ? `<p>These weren't found. Search for them in Browse: ${esc(j.miss.slice(0, 30).join(', '))}${j.miss.length > 30 ? ` and ${j.miss.length - 30} more` : ''}.</p>` : ''}</div>` : ''}
-    ${db.set.follow ? `<label class="opt"><span>Keep up with ${esc(db.set.follow)} on AniList</span><input type="checkbox" data-change="follow" checked></label><p class="lede" style="padding-bottom:12px">Chapters you mark there count here too, and so do the ones from any app that syncs to AniList, such as MangaPin.</p>` : `<p class="lede" style="padding-bottom:10px">Type your AniList name to bring that list in and keep it in step. Apps such as MangaPin can sync to AniList, so what you read there will count here.</p>`}
-    <form class="line" data-form="anilist"><label class="field"><span class="vh">AniList username</span><input name="u" placeholder="AniList username" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label><button class="btn solid">Import</button></form>
-    <p class="lede" style="padding:12px 0 10px">Or choose the file you exported from ComicK (.csv) or MyAnimeList (.xml or .gz).</p><label class="btn">Choose a file<input class="vh" type="file"${takes('.csv,.xml,.gz,.json,text/csv,text/xml,application/gzip,application/json')} data-file="import"></label>`;
+  const names = (list, n = 30) => esc(list.slice(0, n).join(', ')) + (list.length > n ? ` and ${list.length - n} more` : '');
+  const pairs = list => `<ul class="pairs">${list.map(x => `<li><button data-act="open" data-id="${x.id}"><span>${esc(x.from)}</span><b>${esc(x.t)}</b></button></li>`).join('')}</ul>`;
+  const facts = o => esc([KINDS[o.type] || 'Manga', o.ch ? count(o.ch, 'chapter') : '', o.by].filter(Boolean).join(', '));
+  const which = (c, k) => {
+    const now = mine(c.now) ? c.now : 0, dot = v => `<input type="radio" name="which${k}" value="${v}" data-change="which" data-k="${k}"${now === v ? ' checked' : ''}>`;
+    return `<div class="which" role="radiogroup" aria-labelledby="which${k}"><p id="which${k}">${esc(c.from)}</p>${c.opts.map(o => `<label>${dot(o.id)}<span class="mini" aria-hidden="true">${cov(o, '44px', 120)}</span><span><b>${esc(o.t)}</b><small>${facts(o)}</small></span></label>`).join('')}<label>${dot(0)}<span>None of these</span></label></div>`;
+  };
+  let report = j?.msg ? `<div class="note"><h3>${esc(j.msg)}</h3></div>` : '';
+  if (j?.put) {
+    const ids = Object.keys(j.put).filter(id => mine(id) && j.put[id].n.some(n => n >= j.first)), per = Object.entries(LISTS).map(([k, n]) => [n.toLowerCase(), ids.filter(id => mine(id).list === k).length]).filter(x => x[1]).map(([n, c]) => `${c} ${n}`), other = j.other.filter(x => mine(x.id));
+    report += `<div class="note"><h3>${count(ids.length, 'series', 'series')} imported${j.from ? ' from ' + esc(j.from) : ''}</h3>${per.length > 1 ? `<p>${per.join(', ')}.</p>` : ''}
+    ${j.check.length ? `<p><strong>Check ${j.check.length === 1 ? 'this one' : `these ${j.check.length}`}.</strong> ${j.check.length === 1 ? "It wasn't a sure match." : "They weren't a sure match."} The marked one was added. Tap another to switch.</p>${j.check.map(which).join('')}` : ''}
+    ${j.miss.length ? `<p><strong>Not found:</strong> ${names(j.miss)}. Search for ${j.miss.length === 1 ? 'it' : 'them'} in Browse.</p>` : ''}
+    ${j.retry.length ? `<p><strong>${count(j.retry.length, 'series', 'series')} still to look up:</strong> ${names(j.retry.map(n => j.items[n].t || 'Unnamed'), 8)}. ${j.cut ? 'The app was closed before it was finished.' : 'The connection dropped.'}</p><button class="btn solid" data-act="impagain">Continue</button>` : ''}
+    ${j.skip.length ? `<p>Left out, as you chose before: ${names(j.skip, 8)}.</p>` : ''}
+    ${j.left.length ? `<p>Left out ${count(j.left.length, 'novel or anime', 'novels and anime')}: ${names(j.left, 8)}.</p>` : ''}
+    ${other.length ? `<details><summary>${other.length === 1 ? '1 series goes' : `${other.length} series go`} by another name here</summary>${pairs(other)}</details>` : ''}
+    <button class="btn" data-act="impdone">Done</button></div>`;
+  }
+  return `${report}
+    <ul class="how"><li><b>MangaPin</b> In its library settings, tap Create backup and save the file.</li><li><b>ComicK</b> On comick.dev, open My List and export it as a .csv file.</li><li><b>MyAnimeList</b> Export your manga list (.xml or .gz).</li></ul>
+    <label class="btn solid">Choose the file<input class="vh" type="file"${takes('.json,.csv,.xml,.gz,application/json,text/csv,text/xml,application/gzip')} data-file="import"></label>
+    ${db.set.follow ? `<label class="opt" style="margin-top:14px"><span>Keep up with ${esc(db.set.follow)} on AniList</span><input type="checkbox" data-change="follow" checked></label><p class="lede" style="padding-bottom:12px">Chapters you mark there count here too.</p>` : '<p class="lede" style="padding:16px 0 10px">Or type your AniList name to bring that list in and keep it in step.</p>'}
+    <form class="line" data-form="anilist"><label class="field"><span class="vh">AniList username</span><input name="u" placeholder="AniList username" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"></label><button class="btn">Import</button></form>`;
 }
-const paintImport = () => { const b = $('#imp'); if (b) b.innerHTML = importHtml(); };
+const paintImport = () => { const b = $('#imp'), l = $('#impline'); if (b) b.innerHTML = importHtml(); if (l) l.textContent = impLine(); };
 
 const LISTWORD = s => { s = String(s || '').toLowerCase(); return /plan|want|later/.test(s) ? 'plan' : /hold|paus|stall/.test(s) ? 'hold' : /drop/.test(s) ? 'dropped' : /complet|finish|^read$/.test(s) ? 'done' : 'reading'; };
-async function importItems(items, quiet) {
+/* Every name the catalogue knows a series by. Scan sites often use another title than the official one. */
+const namesOf = d => [d.title, d.native_title, d.romanized_title, ...(d.titles || []).map(t => t?.title), ...Object.values(d.secondary_titles || {}).flat().map(t => t?.title || t)].filter(x => typeof x === 'string');
+const plain = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[\u2018\u2019\u2032`\u00b4]/g, "'").replace(/\s+/g, ' ').trim();
+const goesBy = (d, q) => { const a = squash(q); return namesOf(d).some(n => a ? squash(n) === a : plain(n) === plain(q)); };
+const adult = d => /erotica|porn/.test(d.content_rating || '');
+/* One name can belong to several series: "Black Clover" is also a one-shot, "Wind Breaker" a manga and a manhwa,
+   and the catalogue lists them in no useful order. Your chapter, and the newest one your old app knew of, rule
+   some out; the best known of the rest wins. Whatever came close goes in `rest`, for you to choose from. */
+function choose(found, q, i) {
+  const need = Math.max(i.ch || 0, i.top || 0), size = d => num(d.total_chapters), fame = d => Math.log10(d.popularity?.global?.current || 1e6);
+  const letter = d => namesOf(d).some(n => plain(n) === plain(q)), strict = found.some(letter), also = new Set((i.names || []).map(squash).filter(n => n && n !== squash(q)));
+  const fit = d => { const n = size(d); return n == null ? +(need > 10) : need <= n * 1.15 + 5 ? 0 : 2; };       // 0 fits, 1 can't tell, 2 has too few chapters
+  const all = found.map((d, at) => {
+    const exact = goesBy(d, q), n = size(d);
+    return { d, exact, fit: fit(d), fame: fame(d), cost: fame(d) + [0, 1.5, 6][fit(d)] + (adult(d) ? 1.5 : 0) + (exact ? strict && !letter(d) ? 2 : 0 : 4 + at * 2)
+      + (i.top && n ? 4 * Math.abs(Math.log((n + 10) / (i.top + 10))) : 0) - (also.size && namesOf(d).some(x => also.has(squash(x))) ? 3 : 0) };
+  }).sort((a, b) => a.cost - b.cost);
+  const [top, ...others] = all; if (!top) return null;
+  const sure = top.exact && top.fit < 2;
+  const close = x => !adult(x.d) && (sure ? x.exact && x.fit < 2 && (x.cost - top.cost < 1.5 || x.fame - top.fame < 1) : x.cost - top.cost < 9);
+  return { d: top.d, sure, rest: others.filter(close).slice(0, 3).map(x => x.d) };
+}
+
+/* An import: `items` are what the file says, { t, ch, list, score, note, read, al, mal, mu, top, names, key }, and
+   put[id] tells which of them landed on a series, how it stood before (`was`) and what the import made of it (`set`). */
+const HELD = ['list', 'ch', 'score', 'note', 'read', 'aka'], held = e => Object.fromEntries(HELD.map(k => [k, e[k]]));
+function blend(was, items, e) {
+  const o = was ? { ...was } : { list: items[0]?.list || 'reading', ch: 0, score: 0, note: '', read: 0, aka: undefined }; let last = -1;
+  for (const i of items) {
+    o.ch = Math.max(o.ch || 0, i.ch || 0); o.score ||= i.score || 0; o.note ||= i.note || '';
+    const when = i.list === 'plan' ? -.5 : i.read || 0;                                   // one series from two sites: the one read last counts, a plan the least
+    if (was ? o.list === 'plan' && i.list !== 'plan' : when > last) { o.list = i.list; last = when; }
+    o.read = Math.max(o.read || 0, i.read || 0);
+    if (i.t && squash(i.t) !== squash(e.t)) o.aka ||= i.t;
+  }
+  if (o.list === 'done' && !o.ch && e.latest) o.ch = e.latest;
+  return o;
+}
+/* Only touches what is still as the import left it, so nothing you changed yourself in the meantime is lost.
+   Chapters you read here and chapters the file knows of: the further one counts. */
+const settleOn = (e, p, next) => {
+  for (const k of HELD) if (!p.set || e[k] === p.set[k]) e[k] = next[k]; else if (k === 'ch' || k === 'read') e[k] = Math.max(e[k] || 0, next[k] || 0);
+  p.set = next;
+};
+function place(j, s, n) {
+  const had = mine(s.id), p = j.put[s.id] ||= { was: had ? held(had) : null, n: [] }; if (!had) { p.was = null; delete p.set; }
+  const e = had || addSeries(s, 'reading', { lookNow: false });
+  p.n.push(n); settleOn(e, p, blend(p.was, p.n.map(k => j.items[k]), e));
+  if (s.links) { const w = whereToRead(s).en[0]; e.off = w ? { u: w.u, n: w.n } : null; }
+}
+function unplace(j, id, n) {
+  const p = j.put[id], e = mine(id), i = j.items[n]; if (!p) return;
+  if (e && !p.was && p.n.length === 1) for (const k of ['list', 'ch', 'score', 'note', 'read']) if (e[k] !== p.set[k]) i[k] = e[k];      // what you changed since then comes along
+  p.n = p.n.filter(x => x !== n);
+  if (e && (p.n.length || p.was)) settleOn(e, p, blend(p.was, p.n.map(k => j.items[k]), e));
+  else if (e) { db.gone[id] = { at: Date.now(), al: e.al }; delete db.lib[id]; }
+  if (!p.n.length) delete j.put[id];
+}
+
+async function importItems(items, quiet, { from = '', left = [] } = {}) {
   if (state.imp?.busy) return quiet || toast('An import is already running.');
-  items = items.filter(i => i.al || i.mal || i.mu || i.mb || i.t);
-  if (!items.length) { state.imp = { msg: 'No series found in that file.' }; return paintImport(); }
-  const j = state.imp = { busy: true, done: 0, total: items.length, miss: [] }; let ok = 0, dead = 0; paintImport();
-  const first = r => (r?.data?.series || (Array.isArray(r?.data) ? r.data : r?.data ? [r.data] : [])).filter(d => d.type !== 'novel')[0];
+  items = items.filter(i => i.al || i.mal || i.mu || i.t);
+  if (!items.length) return tell('No series found in that file.');
+  const times = new Map();              // a tag per item, the same each time the file is used, also for two series of one name
+  for (const i of items) { const k = i.key || (i.al ? 'al' + i.al : i.mal ? 'mal' + i.mal : i.mu ? 'mu' + i.mu : squash(i.t) || plain(i.t)), n = times.get(k) || 0; times.set(k, n + 1); i.key = n ? `${k}#${n}` : k; }
+  const { kept, put, check, retry } = carry(!quiet && state.imp?.put ? state.imp : null, items), first = kept.length;
+  return match({ from, first, items: [...kept, ...items], put, check, other: [], miss: [], retry, skip: [], left }, items.map((_, n) => first + n), quiet);
+}
+/* A second import, before the report of the first was put away: that one's facts and open questions stay in play,
+   so two lists add up instead of the last one winning. An entry that's in both files counts once. */
+function carry(old, items) {
+  if (!old) return { kept: [], put: {}, check: [], retry: [] };
+  const again = new Map(items.map(i => [i.key, i])), at = new Map(), kept = [], put = {};
+  const keep = n => {
+    const o = old.items[n], i = again.get(o.key);
+    if (i) { i.ch = Math.max(i.ch || 0, o.ch || 0); if ((o.read || 0) > (i.read || 0)) { i.read = o.read; i.list = o.list; } return -1; }
+    if (!at.has(n)) at.set(n, kept.push(o) - 1);
+    return at.get(n);
+  };
+  for (const [id, p] of Object.entries(old.put)) put[id] = { ...p, n: p.n.map(keep).filter(n => n >= 0) };
+  return { put, kept, check: openAsks(old).map(c => ({ ...c, n: keep(c.n) })).filter(c => c.n >= 0), retry: old.retry.map(keep).filter(n => n >= 0) };
+}
+/* Finds each item in the catalogue and puts it on the list. Whatever isn't certain is reported with the
+   alternatives, so nothing lands on the wrong series unnoticed. */
+const TAGS = /^(?:[\s,]*(?:official|fan|full|digital|colou?red|colou?r|web ?toon|web ?comic|manhwa|manhua|manga|comic|english|eng|uncensored|hd|remastered|version|ver\.?|edition|season \d+|s\d+)(?=[\s,]|$))+$/i;
+async function match(j, queue, quiet) {
+  let ran = false; const go = l => { if (l) { ran = true; return run(j, queue, quiet); } };
+  if (!navigator.locks) return go(true);
+  try { await navigator.locks.request('tsuzuku-import', { ifAvailable: true }, go); } catch (e) { if (ran) throw e; return go(true); }       // no locks here, as in a page opened from a file
+  if (!ran && !quiet) toast('An import is already running in another window.');
+}
+/* An import that was cut short goes on at the next start. If another window has it in hand, this one waits, and
+   then finds it finished. */
+function resume() {
+  let first = true; setTimeout(() => first = false, 50);
+  const go = async () => {
+    if (!first) await wait(400);          // the other window has just finished; give what it wrote time to get here
+    const j = readReport(); catchUp();
+    if (j?.cut) return run(j);
+    state.imp = j; paintImport(); if (!sheetOn() && !book && !win) render();
+  };
+  if (navigator.locks) navigator.locks.request('tsuzuku-import', go).catch(() => {}); else go();
+}
+async function run(j, queue, quiet) {
+  queue ||= j.retry.splice(0); delete j.cut; j.quiet = !!quiet;
+  const before = state.imp?.put ? state.imp : null, slim = d => { const s = norm(d); return { id: s.id, al: s.al, mal: s.mal, t: s.t, nt: s.nt, type: s.type, st: s.st, tpl: s.tpl, x: s.tpl ? '' : s.x, ch: s.ch, by: s.by[0] || '' }; };
+  Object.assign(j, { busy: true, done: 0, total: queue.length }); state.imp = j; state.dirty = true; paintImport(); if (!quiet && !sheetOn() && !book && !win) render();
+  // A phone may close the app at any moment. What's left is written down after every series, and picked up at the next start.
+  const live = new Set(), jot = () => { if (!quiet && !j.stop) try { localStorage.setItem('tsuzuku.imp', JSON.stringify({ ...j, busy: false, msg: '', cut: true, retry: [...j.retry, ...live, ...queue] })); } catch { /* storage is full */ } };
+  let awake; if (!quiet) { jot(); navigator.wakeLock?.request('screen').then(l => { if (j.busy) awake = l; else l.release(); }, () => {}); }
+  /* A busy or dropped connection must never look like "not found", so those are tried again. */
+  const ask = async path => {
+    for (let n = 0; ; n++) {
+      try { const r = await mb(path, 0); return (r?.data?.series || (Array.isArray(r?.data) ? r.data : r?.data ? [r.data] : [])).filter(d => d?.id && d.type !== 'novel'); }
+      catch (e) { if (e.kind === 'http' && e.status < 500) return []; if (n > 2) throw e; await wait(e.kind === 'limit' ? Math.min(e.after || 20, 60) * 1000 : 1500 * (n + 1)); }
+      finally { memo.delete(path); }          // these answers are big, so don't hold on to them
+    }
+  };
+  const byName = async (q, i) => {
+    const get = n => ask(`/v2/series/match?type_not=novel&limit=${n}&schema=full&q=${encodeURIComponent(q)}`); let found = await get(8);
+    if (found.length > 6 && found.every(d => goesBy(d, q))) found = await get(24);      // a name so common that the right one may be further down
+    return choose(found, q, i);
+  };
   const find = async i => {
-    const tries = [i.mb && `/v2/series/${i.mb}`, i.al && `/v1/source/anilist/${i.al}`, i.mal && `/v1/source/my-anime-list/${i.mal}`, i.mu && `/v1/source/manga-updates/${encodeURIComponent(i.mu)}`, i.t && `/v2/series/match?type_not=novel&limit=1&q=${encodeURIComponent(i.t)}`].filter(Boolean);
-    for (const path of tries) { try { const s = norm(first(await mb(path))); if (s) return s; } catch (e) { if (e.kind === 'net') throw e; } }
-    return null;
+    const said = db.set.names?.[i.key];                                                   // you settled this one before
+    if (said === 0) return 'skip';
+    if (said) { const [d] = await ask(`/v2/series/${said}?schema=full`); if (d) return { d, sure: true, rest: [] }; }
+    for (const path of [i.al && `/v1/source/anilist/${i.al}`, i.mal && `/v1/source/my-anime-list/${i.mal}`, i.mu && `/v1/source/manga-updates/${encodeURIComponent(i.mu)}`].filter(Boolean)) {
+      const [d] = await ask(path); if (d) return { d, sure: !i.t || goesBy(d, i.t), rest: [] };
+    }
+    if (!i.t) return null;
+    const hit = await byName(i.t, i); if (hit?.sure) return hit;
+    // Once more without what sites add in brackets, like "(Official Colored)".
+    const extra = [...i.t.matchAll(/[\[(\u3010]([^\])\u3011]*)[\])\u3011]/g)].map(m => m[1]), bare = i.t.replace(/\s*[\[(\u3010][^\])\u3011]*[\])\u3011]\s*/g, ' ').trim();
+    const again = extra.length && bare ? await byName(bare, i) : null;
+    if (!again?.sure) return hit || again;
+    if (extra.every(x => TAGS.test(x.trim()))) return again;
+    const more = [...again.rest, ...(hit ? [hit.d, ...hit.rest] : [])].filter((d, k, all) => d.id !== again.d.id && !adult(d) && all.findIndex(x => x.id === d.id) === k);
+    return { d: again.d, sure: false, rest: more.slice(0, 3) };
   };
   const work = async () => {
-    for (let i; (i = items.shift());) {
-      let s = null; try { s = await find(i); } catch { dead++; }
-      if (!s) j.miss.push(i.t || 'Unnamed');
-      else {
-        delete db.gone[s.id];
-        const had = mine(s.id), e = had || (db.lib[s.id] = { id: s.id, al: s.al, mal: s.mal, t: s.t, nt: s.nt, type: s.type, st: s.st, tpl: s.tpl, x: s.tpl ? '' : s.x, list: i.list, ch: 0, latest: s.ch, base: s.ch, src: s.ch == null ? '' : 'catalogue', up: 0, chk: 0, added: Date.now(), read: 0, score: 0, note: '', link: '', off: null, genres: s.genres || null });
-        if (s.links) { const w = whereToRead(s).en[0]; e.off = w ? { u: w.u, n: w.n } : null; }
-        e.ch = Math.max(e.ch, i.ch || 0); if (i.list === 'done' && !e.ch && s.ch) e.ch = s.ch;
-        if (!had) { e.score = i.score || 0; e.note = i.note || ''; e.read = i.read || 0; }
-        ok++; save();
-      }
-      j.done++; paintImport();
-      if (dead > 4) { items.length = 0; }
+    for (let n; (n = queue.shift()) != null;) {
+      const i = j.items[n]; live.add(n);
+      try {
+        const hit = await find(i), s = hit?.d && norm(hit.d); if (j.stop) return;
+        if (!s) j[hit === 'skip' ? 'skip' : 'miss'].push(i.t || 'Unnamed');
+        else {
+          place(j, s, n); const rest = hit.rest.filter(d => d.id !== s.id);
+          if (!hit.sure || rest.length) { if (!quiet) j.check.push({ n, from: i.t || s.t, now: s.id, opts: [hit.d, ...rest].map(slim) }); }
+          else if (i.t && squash(i.t) !== squash(s.t)) j.other.push({ id: s.id, from: i.t, t: s.t });
+          save(true);
+        }
+      } catch { if (j.stop) return; j.retry.push(n); }
+      live.delete(n); j.done++; if (j.retry.length > 8) j.retry.push(...queue.splice(0));
+      jot(); paintImport();
     }
   };
   await Promise.all([work(), work(), work()]);
-  state.imp = quiet ? null : { msg: dead > 4 ? `Lost the connection after ${ok}. Run it again to finish; nothing is duplicated.` : `${count(ok, 'series', 'series')} imported`, miss: dead > 4 ? [] : j.miss };
-  save(true); paintImport(); state.dirty = true; if (!sheetOn()) render(); paintNav();
-  if (quiet ? ok : !$('#imp')) toast(quiet ? `${count(ok, 'series', 'series')} added from AniList` : `${count(ok, 'series', 'series')} imported`); check(quiet ? {} : { force: true });
+  awake?.release(); if (j.stop) return;                                                       // everything was deleted meanwhile
+  j.busy = false; delete j.done; delete j.total; state.imp = quiet ? before : j;
+  j.check.sort((a, b) => (b.n >= j.first) - (a.n >= j.first)); for (const id in j.put) if (!j.put[id].n.length) delete j.put[id];
+  const ok = Object.values(j.put).filter(p => p.n.some(n => n >= j.first)).length, said = count(ok, 'series', 'series'), look = !quiet && openAsks(j).length;
+  save(true); if (!quiet) keepReport(); paintImport(); state.dirty = true; if (!sheetOn()) render(); paintNav();
+  if (quiet ? ok : !$('#imp')) toast(quiet ? `${said} added from AniList` : `${said} imported${look ? `, ${look} to check` : ''}`, look ? ['Check', seeImport] : null);
+  check(quiet ? {} : { force: true });
+}
+const seeImport = () => { state.jump = 'imp'; go('settings'); };
+/* You picked another series for one that wasn't certain. The choice is remembered for the next import. */
+function pickOther(k, id) {
+  const j = state.imp, c = j?.check?.[k], o = c?.opts.find(x => x.id === id); if (!c || j.busy || c.now === id && mine(id)) return;
+  unplace(j, c.now, c.n); if (o) place(j, o, c.n);
+  c.now = id; c.done = true; db.set.names = { ...db.set.names, [j.items[c.n].key]: id };
+  save(true); keepReport(); paintImport(); badge(); paintNav(); state.dirty = true; $(`[name=which${k}][value="${id}"]`)?.focus({ preventScroll: true });
+  if (o) { enrich(id); check({ ids: [id] }); }
+  toast(o ? `Switched to the one ${o.by ? 'by ' + o.by : 'you picked'}.` : `${c.from} is off your list.`);
+}
+function importDone() {
+  const j = state.imp;
+  for (const c of j?.check || []) if (mine(c.now)) db.set.names = { ...db.set.names, [j.items[c.n].key]: c.now };
+  state.imp = null; save(); keepReport(); paintImport(); state.dirty = true;
+}
+/* MangaPin (also called Moe Browser) saves its library as MoeLibrary….json: one entry per series and site.
+   Its site links are left behind; the Read buttons here use official sites unless you add a link yourself. */
+const muId = v => { v = /series\/([a-z0-9]+)/i.exec(v)?.[1] || String(v ?? '').trim(); return /^\d{8,}$/.test(v) ? (+v).toString(36) : /^[a-z0-9]{5,9}$/i.test(v) && /[a-z]/i.test(v) ? v.toLowerCase() : null; };
+const words = s => { s = String(s || '').trim(); return /&#?\w+;/.test(s) ? new DOMParser().parseFromString(s.replace(/</g, '&lt;'), 'text/html').documentElement.textContent.trim() : s; };
+function fromMangaPin(d) {
+  const lists = { 1: 'reading', 2: 'hold', 3: 'plan', 4: 'done', 5: 'dropped' }, ms = v => +v ? (v < 1e11 ? v * 1000 : +v) : 0, left = [], items = [];
+  for (const x of d.entries) {
+    if (!x || x.type > 1) { left.push(x?.name || 'Unnamed'); continue; }       // 2 is a novel, 3 an anime
+    const p = x.progress, n = +p?.chap || 0, k = x.trackers || {};
+    items.push({ key: x.titleId ? `pin:${x.siteId}:${x.titleId}` : '', t: words(x.name || x.cName), top: +x.latest?.chap || 0, al: +k.anl || null, mal: +k.mal || null, mu: muId(k.mu), list: lists[x.folder] || 'reading',
+      ch: p?.page == null ? n : Math.max(0, Math.ceil(n) - 1),                 // a page number means that chapter was left half-read
+      score: Math.round(+x.score) || 0, note: x.note || '', read: p ? ms(p.ts || x.ts) : 0 });
+  }
+  return { items, left };
 }
 
 async function aniListOf(name) {
@@ -1299,16 +1524,17 @@ async function aniListOf(name) {
 }
 async function importAniList(name) {
   name = name.trim().replace(/^.*anilist\.co\/user\//i, '').replace(/[/?#].*$/, ''); if (!name) return;
-  state.imp = { busy: true, done: 0, total: 0 }; paintImport();
+  if (state.imp?.busy) return toast('An import is already running.');
+  const before = state.imp?.put ? state.imp : null; state.imp = { busy: true, done: 0, total: 0 }; paintImport();
   try {
-    const items = await aniListOf(name); state.imp = null;
-    if (!items.length) { state.imp = { msg: `${name} has no manga on a public AniList list.` }; return paintImport(); }
+    const items = await aniListOf(name); state.imp = before;
+    if (!items.length) return tell(`${name} has no manga on a public AniList list.`);
     db.set.follow = name; followed = Date.now(); save();
-    importItems(items);
-  } catch (e) { state.imp = { msg: e.kind === 'http' && e.status === 404 ? `AniList has no public list for “${name}”. Check the spelling, or that the profile isn't private.` : "Couldn't reach AniList. Try again in a minute." }; paintImport(); }
+    importItems(items, false, { from: 'AniList' });
+  } catch (e) { state.imp = before; tell(e.kind === 'http' && e.status === 404 ? `AniList has no public list for “${name}”. Check the spelling, or that the profile isn't private.` : "Couldn't reach AniList. Try again in a minute."); }
 }
 /* Keep up with that AniList list afterwards. Chapters marked there count here too, so any app that syncs
-   to AniList (MangaPin is one) keeps this list current. It never moves you backwards. */
+   to AniList keeps this list current (MangaPin does, for titles you link to AniList there). It never moves you backwards. */
 let followed = 0;
 async function follow(now) {
   const name = db.set.follow; if (!name || state.imp?.busy || !now && Date.now() - followed < 10 * MIN) return;
@@ -1338,28 +1564,35 @@ function parseCsv(text) {
   return rows.filter(r => r.some(x => x.trim()));
 }
 async function importFile(file) {
+  if (state.imp?.busy) return toast('An import is already running.');
   try {
     let blob = file;
     if (/\.gz$/i.test(file.name)) blob = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
     const text = (await blob.text()).replace(/^\uFEFF/, '');
     if (/^\s*[{[]/.test(text)) {
       const d = JSON.parse(text);
+      if (Array.isArray(d.entries)) { const { items, left } = fromMangaPin(d); return importItems(items, false, { from: 'MangaPin', left }); }
       if (!d.lib) throw new Error('shape');
       const n = Object.keys(d.lib).length, b = blank();
-      db = { ...b, ...d, lib: { ...db.lib, ...d.lib }, log: { ...db.log, ...d.log }, set: { ...b.set, ...d.set }, at: { ...b.at, ...d.at } };
-      save(true); applyMode(); state.dirty = true; state.imp = { msg: `${count(n, 'series', 'series')} restored` }; paintImport(); paintNav(); toast(`${count(n, 'series', 'series')} restored`);
+      db = tidy({ ...b, ...d, lib: { ...db.lib, ...d.lib }, log: { ...db.log, ...d.log }, set: { ...b.set, ...d.set }, at: { ...b.at, ...d.at } });
+      save(true); applyMode(); state.dirty = true; state.imp = { msg: `${count(n, 'series', 'series')} restored` }; keepReport(); paintImport(); paintNav(); toast(`${count(n, 'series', 'series')} restored`);
       return;
     }
     if (/^\s*</.test(text)) {
       const x = new DOMParser().parseFromString(text, 'text/xml'), v = (m, t) => m.getElementsByTagName(t)[0]?.textContent?.trim() || '';
-      return importItems([...x.getElementsByTagName('manga')].map(m => ({ mal: +v(m, 'manga_mangadb_id') || null, t: v(m, 'manga_title').replace(/^<!\[CDATA\[|\]\]>$/g, ''), ch: +v(m, 'my_read_chapters') || 0, list: LISTWORD(v(m, 'my_status')), score: +v(m, 'my_score') || 0 })));
+      return importItems([...x.getElementsByTagName('manga')].map(m => ({ mal: +v(m, 'manga_mangadb_id') || null, t: v(m, 'manga_title').replace(/^<!\[CDATA\[|\]\]>$/g, ''), ch: +v(m, 'my_read_chapters') || 0, list: LISTWORD(v(m, 'my_status')), score: +v(m, 'my_score') || 0 })), false, { from: 'MyAnimeList' });
     }
     const rows = parseCsv(text), head = rows.shift().map(h => h.trim().toLowerCase()), col = re => head.findIndex(h => re.test(h));
-    const at = { t: col(/^(title|name|series|manga)$/), ch: col(/^(read|progress|chapter|chapters|chapters? ?_?read|last_?chapter|current_?chapter)$/), l: col(/^(type|status|list|shelf|state)$/), s: col(/^(rating|score|my_?score)$/), al: col(/anilist/), mal: col(/^mal$|myanimelist/), mu: col(/mangaupdates|^mu$/), r: col(/last_?read|updated/) };
+    const at = { t: col(/^(title|name|series|manga)$/), l: col(/^(type|status|list|shelf|state)$/), s: col(/^(rating|score|my_?score)$/), al: col(/anilist/), mal: col(/^mal$|myanimelist/), mu: col(/mangaupdates|^mu$/), id: col(/^hid$/), also: col(/synonym|alternat|other_?(name|title)/) };
     if (at.t < 0) throw new Error('shape');
+    // "read" and "last_read" can hold a chapter or a date, depending on the site, so look at what is in them.
+    const chapter = v => { v = String(v || '').trim(); const m = /^(\d+(?:\.\d+)?)$/.exec(v) || /\bch(?:ap(?:ter)?)?\.?\s*(\d+(?:\.\d+)?)/i.exec(v); return m && +m[1] < 20000 ? +m[1] : null; }, day = v => /\d{4}-\d\d?-\d\d?|\d{1,2}\/\d{1,2}\/\d{2,4}|^\d{10,13}$/.test(v || '') ? (/^\d+$/.test(v) ? (v.length < 12 ? v * 1000 : +v) : Date.parse(v)) || 0 : 0;
+    const share = (i, f) => rows.reduce((n, r) => n + (f(r[i]) ? 1 : 0), 0) / (rows.length || 1), about = head.map((h, i) => [i, h]).filter(([i, h]) => /read|chap|progress/.test(h));
+    const best = f => about.map(([i, h]) => [i, share(i, f) + (/^(read|progress|chapters?_?read|last_?chapter(_?read)?|current_?chapter|chapter)$/.test(h) ? .01 : 0)]).sort((a, b) => b[1] - a[1]).find(x => x[1] > .02)?.[0] ?? -1;
+    at.ch = best(v => chapter(v) != null); at.r = best(v => day(v) > 0);
     const g = (r, k) => at[k] < 0 ? '' : (r[at[k]] || '').trim(), idIn = s => +(/(\d+)(?!.*\d)/.exec(/manga\/(\d+)/.exec(s)?.[1] || s)?.[1]) || null;
-    importItems(rows.map(r => ({ t: g(r, 't'), ch: parseFloat(g(r, 'ch')) || 0, list: LISTWORD(g(r, 'l')), score: Math.round(parseFloat(g(r, 's'))) || 0, al: idIn(g(r, 'al')), mal: idIn(g(r, 'mal')), mu: /series\/([a-z0-9]+)/i.exec(g(r, 'mu'))?.[1] || null, read: Date.parse(g(r, 'r')) || 0 })));
-  } catch { state.imp = { msg: "Couldn't read that file. It should be a backup from this app, a ComicK .csv, or a MyAnimeList .xml." }; paintImport(); }
+    importItems(rows.map(r => ({ t: g(r, 't'), ch: chapter(g(r, 'ch')) || 0, list: LISTWORD(g(r, 'l')), score: Math.round(parseFloat(g(r, 's'))) || 0, al: idIn(g(r, 'al')), mal: idIn(g(r, 'mal')), mu: muId(g(r, 'mu')), read: day(g(r, 'r')), key: g(r, 'id') && 'ck:' + g(r, 'id'), names: g(r, 'also').split(/[,;|\n]/).map(x => x.trim()).filter(Boolean) })), false, { from: head.includes('hid') ? 'ComicK' : '' });
+  } catch { tell("Couldn't read that file. It should be a MangaPin backup (.json), a ComicK list (.csv), a MyAnimeList export (.xml or .gz), or a backup from this app."); }
 }
 
 /* ---------- one list on every device, kept in a secret gist on your own GitHub ----------
@@ -1379,6 +1612,7 @@ function mergeIn(far) {
     if ((f.mod || 0) > (e.mod || 0)) { for (const k of [...MINE, 'sig', 'mod']) e[k] = f[k]; e.read = Math.max(e.read || 0, f.read || 0); moved++; }
     if ((f.chk || 0) > (e.chk || 0)) for (const k of ['latest', 'base', 'src', 'up', 'chk', 'st']) e[k] = f[k];
     if ((f.paceAt || 0) > (e.paceAt || 0)) for (const k of ['gap', 'last', 'paceAt']) e[k] = f[k];
+    for (const k of ['aka', 'off', 'genres', 'got', 'al', 'mal']) e[k] ??= f[k];
   }
   for (const [id, g] of Object.entries(db.gone)) if (db.lib[id]) { if ((db.lib[id].mod || 0) > g.at) delete db.gone[id]; else { delete db.lib[id]; moved++; } }
   for (const [day, m] of Object.entries(far.log || {})) { const d = db.log[day] ||= {}; for (const [id, n] of Object.entries(m)) d[id] = Math.max(d[id] || 0, +n || 0); }
@@ -1661,10 +1895,11 @@ const act = {
   filters: () => go('filters'), unfilter: () => { state.filt = { ...state.filt, tags: [], st: '', from: '' }; render(); }, untag: b => { state.filt.tags = state.filt.tags.filter(t => t !== +b.dataset.id); render(); },
   ftag: b => { const id = +b.dataset.id, T = state.filt.tags; state.filt.tags = T.includes(id) ? T.filter(t => t !== id) : [...T, id]; b.setAttribute('aria-pressed', !T.includes(id)); state.dirty = true; },
   mode: b => { db.set.mode = b.dataset.k; save(); applyMode(); $$('[data-act=mode]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
+  impsee: seeImport, impdone: importDone, impagain: () => { const j = state.imp; if (j?.retry?.length && !j.busy) match(j); },
   export: exportList, tip: () => { db.set.tip = true; save(); render(); },
   install: async () => { const i = installer; if (!i) return; i.prompt(); if ((await i.userChoice)?.outcome === 'accepted') installer = null; },
   cloudnow: () => cloudSync(), cloudoff: () => { keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); toast('Off. The copy on your GitHub is still there.'); },
-  wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); localStorage.removeItem('tsuzuku.c.fresh'); keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
+  wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
   readin: b => { state.win = { id: +b.dataset.id, u: b.dataset.u }; go('w-' + b.dataset.id); }, closewin: leaveWin,
   readout: b => { const e = mine(+b.dataset.id); if (e) state.went = { id: e.id, ch: e.ch, at: Date.now() }; },
   wmark: () => {
@@ -1688,6 +1923,7 @@ const change = {
   ch: el => { setChapter(+el.dataset.id, parseFloat(el.value) || 0); repaint(+el.dataset.id); }, setch: el => setChapter(+el.dataset.id, parseFloat(el.value) || 0, { say: false, counts: false }),
   list: el => { const e = mine(+el.dataset.id); e.list = el.value; if (el.value === 'done' && e.latest != null && e.st === 'completed') e.ch = Math.max(e.ch, e.latest); save(); badge(); state.dirty = true; paintTrack(e.id); paintNav(); if (el.value === 'reading') check({ ids: [e.id] }); },
   lag: el => { const e = mine(+el.dataset.id); e.lag = Math.max(0, Math.min(99, Math.round(+el.value) || 0)); save(); badge(); repaint(e.id); state.dirty = true; },
+  which: el => pickOther(+el.dataset.k, +el.value),
   follow: el => { if (!el.checked) { db.set.follow = ''; save(); paintImport(); toast('No longer following that AniList list. Your series stay here.'); } },
   inapp: el => { const e = mine(+el.dataset.id); e.inApp = el.checked; save(); paintLinks(e.id, known.get(e.id)); paintTrack(e.id); state.dirty = true; },
   kind: el => { db.set.kind = el.value; save(); render(); }, newsort: el => { state.newSort = el.value; render(); },
@@ -1721,13 +1957,16 @@ document.addEventListener('focusin', ev => { if (ev.target.id === 'ch') setTimeo
 document.addEventListener('error', ev => { if (ev.target.tagName === 'IMG' && ev.target.closest('.cov')) ev.target.remove(); }, true);
 addEventListener('hashchange', route);
 addEventListener('pagehide', () => { if (saveTimer) save(true); });
-/* The app may be open twice. Take over what the other copy saved, so an old one never writes over newer progress. */
+/* The app may be open twice. Each copy joins what the other saved with its own list, the way two devices do,
+   so nothing either of them added, read or removed gets lost. */
 function catchUp() {
-  let raw = null; try { raw = localStorage.getItem(KEY); } catch { return; }
-  if (!raw || raw === seen || saveTimer) return;
-  db = load(); if (sheetOn() || book || win) state.dirty = true; else render();
+  if (!takeIn(true)) return;
+  if (sheetOn() || book || win) state.dirty = true; else render();
 }
-addEventListener('storage', ev => { if (ev.key === KEY) catchUp(); });
+addEventListener('storage', ev => {
+  if (ev.key === KEY && ev.newValue === null) { db = blank(); seen = null; clearTimeout(saveTimer); saveTimer = 0; if (state.imp) state.imp.stop = true; state.imp = null; if (sheetOn()) state.dirty = true; else render(); }      // everything was deleted in the other window
+  else if (ev.key === KEY) catchUp();
+});
 addEventListener('focus', backFromReading);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { catchUp(); backFromReading(); cloudSync(60e3); follow(); lookAhead(); paintStatus(); if (Date.now() - db.at.check > 3 * HOUR) check(); } });
 
@@ -1735,6 +1974,7 @@ $('#logo').innerHTML = wordmark;
 $('#sync').innerHTML = ico('sync'); $('#gear').innerHTML = ico('tune');
 state.scope = 'mine';
 route();
+if (state.imp?.cut) resume();
 cloudSync(); follow();
 if (entries().length && Date.now() - db.at.check > 2 * HOUR) check(); else setTimeout(lookAhead, 4000);
 navigator.storage?.persist?.().catch?.(() => {});
