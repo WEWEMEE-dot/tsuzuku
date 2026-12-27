@@ -267,6 +267,18 @@ li:nth-child(-n+3)>.rank{background:var(--spot);color:var(--onspot)}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 14px;border-top:3px solid var(--ink);padding-top:14px}
 .stats strong{display:block;font:400 34px/1.05 var(--big)}
 .stats span{color:var(--soft);font-size:15px}
+.heatmap{overflow-x:auto;padding:4px 0 8px}
+.heatmap table{border-spacing:3px;border-collapse:separate}
+.heatmap td{width:13px;height:13px;border-radius:3px;background:var(--line)}
+.heatmap td[data-n="1"]{background:color-mix(in srgb,var(--spot) 40%,var(--stock))}
+.heatmap td[data-n="2"]{background:color-mix(in srgb,var(--spot) 65%,var(--stock))}
+.heatmap td[data-n="3"]{background:var(--spot)}
+.heatmap .labels{font-size:11px;color:var(--soft);line-height:15px}
+.heatmap .labels td{background:none;width:auto;text-align:right;padding-right:4px}
+.lib-count{text-align:center;padding:18px 0 6px;color:var(--soft);font-size:14px}
+.recent-hist{margin-top:6px}
+.recent-hist li{grid-template-columns:46px minmax(0,1fr)}
+.recent-hist .sub{margin-top:2px;font-size:14px;color:var(--soft)}
 
 /* ---------- toast ---------- */
 #toast{position:fixed;z-index:60;left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom));display:flex;justify-content:center;pointer-events:none}
@@ -984,7 +996,8 @@ const screens = {
       <div class="bar"><div class="chips" role="group" aria-label="Show"><button class="chip" data-act="scope" data-k="mine" aria-pressed="${!all}">Yours</button><button class="chip" data-act="scope" data-k="all" aria-pressed="${all}">Everyone</button></div></div>
       ${all ? `<div id="everyone">${everyoneHtml()}</div>` : `
       ${due.length ? `<ul class="rows">${due.map(row).join('')}</ul>` : reading.length ? `<p class="lede">New chapters for the ${count(reading.length, 'series', 'series')} you're reading will show up here.</p>` : `<div class="note"><h3>Start something</h3><p>Open a series from your plan-to-read list, or find one in Browse, and tap Start reading.</p><a class="btn solid" href="#library" data-act="tab" data-k="library">Open my library</a></div>`}
-      ${clear.length ? `<h2 class="sec">Caught up</h2><ul class="toc" id="clear">${clearHtml()}</ul>` : ''}`}
+      ${clear.length ? `<h2 class="sec">Caught up</h2><ul class="toc" id="clear">${clearHtml()}</ul>` : ''}
+      ${recentHistHtml()}`}
       ${installTip()}`;
   },
 
@@ -1055,7 +1068,7 @@ function results() {
   const S = state.shelf, find = squash(state.find);
   const by = { unread: (a, b) => left(b) > 0 && left(a) > 0 ? left(a) - left(b) || a.t.localeCompare(b.t) : (left(b) > 0) - (left(a) > 0) || a.t.localeCompare(b.t), read: (a, b) => (b.read || 0) - (a.read || 0), title: (a, b) => a.t.localeCompare(b.t), added: (a, b) => b.added - a.added, score: (a, b) => b.score - a.score || a.t.localeCompare(b.t) }[db.set.sort];
   const list = entries().filter(e => e.list === S && (!find || squash(`${e.t} ${e.nt} ${e.aka || ''}`).includes(find))).sort(by);
-  return `${list.length ? `<div class="grid">${list.map(shelfCard).join('')}</div>${endMark()}` : `<p class="lede">${find ? 'Nothing here by that name.' : { reading: "Nothing in progress. Open any series and tap Start reading.", plan: 'Save series here from New or Browse with the + button.', hold: 'Series you pause go here.', done: 'Series you finish go here.', dropped: 'Series you give up on go here.' }[S]}</p>`}`;
+  return `${list.length ? `<div class="grid">${list.map(shelfCard).join('')}</div>${endMark()}<div class="lib-count">${count(list.length, 'entry', 'entries')}</div>` : `<p class="lede">${find ? 'Nothing here by that name.' : { reading: "Nothing in progress. Open any series and tap Start reading.", plan: 'Save series here from New or Browse with the + button.', hold: 'Series you pause go here.', done: 'Series you finish go here.', dropped: 'Series you give up on go here.' }[S]}</p>`}`;
 }
 
 const shelfCard = e => {
@@ -1343,6 +1356,47 @@ function readingStats() {
   const g = {}; for (const e of entries()) if (e.list !== 'plan' && e.list !== 'dropped') for (const n of e.genres || []) g[n] = (g[n] || 0) + 1;
   return { week: since(6), month: since(29), streak: now, total: entries().filter(e => e.list !== 'plan').reduce((a, e) => a + Math.floor(e.ch), 0), top, genres: Object.entries(g).sort((a, b) => b[1] - a[1]).slice(0, 5) };
 }
+function heatmapHtml() {
+  const weeks = 20, cells = weeks * 7;
+  const today = new Date(), dow = today.getDay();
+  const grid = [];
+  for (let i = cells - 1; i >= 0; i--) {
+    const d = new Date(today); d.setDate(d.getDate() - (dow + (cells - 1 - i)));
+    const key = isoDay(d), m = db.log[key], n = m ? Object.values(m).reduce((a, b) => a + b, 0) : 0;
+    grid.push({ key, n, dow: d.getDay(), month: d.getMonth() });
+  }
+  const rows = Array.from({ length: 7 }, (_, r) => grid.filter(c => c.dow === r));
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  let mLabels = '<tr><td class="labels"></td>';
+  let prev = -1;
+  for (let w = 0; w < weeks; w++) {
+    const cell = rows[0][w]; if (!cell) { mLabels += '<td></td>'; continue; }
+    const m = cell.month;
+    mLabels += m !== prev ? `<td colspan="1" class="labels">${months[m]}</td>` : '<td></td>';
+    prev = m;
+  }
+  mLabels += '</tr>';
+  const dayNames = ['S','M','T','W','T','F','S'];
+  const lvl = n => n >= 5 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0;
+  const trs = rows.map((row, r) => `<tr>${r % 2 ? `<td class="labels">${dayNames[r]}</td>` : '<td class="labels"></td>'}${row.map(c => `<td data-n="${lvl(c.n)}" title="${c.key}: ${c.n} ch"></td>`).join('')}</tr>`);
+  return `<div class="heatmap"><table role="img" aria-label="Reading activity">${mLabels}${trs.join('')}</table></div>`;
+}
+function recentHistHtml() {
+  const seen = new Map();
+  for (const [day, m] of Object.entries(db.log).sort((a, b) => b[0].localeCompare(a[0]))) {
+    for (const id of Object.keys(m)) {
+      if (!seen.has(id)) seen.set(id, day);
+    }
+    if (seen.size >= 8) break;
+  }
+  const list = [...seen.entries()].map(([id, day]) => [mine(id), day]).filter(([e]) => e).sort((a, b) => b[1].localeCompare(a[1])).slice(0, 6);
+  if (!list.length) return '';
+  return `<h2 class="sec">Recently read</h2><ul class="toc recent-hist">${list.map(([e, day]) => {
+    const d = new Date(day + 'T12:00:00');
+    const when = isoDay() === day ? 'Today' : dayBack(1) === day ? 'Yesterday' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return `<li><button data-act="open" data-id="${e.id}" aria-label="Open ${esc(e.t)}">${cov(e, '46px')}</button><div><div class="lead"><h3><button data-act="open" data-id="${e.id}">${esc(e.t)}</button></h3><i></i><strong>${e.ch}</strong></div><p class="sub">${when}</p></div></li>`;
+  }).join('')}</ul>`;
+}
 
 function openSettings() {
   const st = readingStats(), S = db.set, toc = list => `<ul class="toc plain">${list.map(([n, v]) => `<li><div class="lead"><h3>${esc(n)}</h3><i></i><strong>${v}</strong></div></li>`).join('')}</ul>`;
@@ -1353,6 +1407,7 @@ function openSettings() {
     <label class="opt" style="margin-top:8px"><span>Hide suggestive series</span><input type="checkbox" data-change="safe"${S.safe ? ' checked' : ''}></label>
     <label class="opt"><span>Show 18+ titles</span><input type="checkbox" data-change="adult"${S.adult ? ' checked' : ''}></label>
     ${entries().length ? `<h3 class="sec">Your reading</h3><div class="stats"><div><strong>${st.week}</strong><span>chapters this week</span></div><div><strong>${st.month}</strong><span>in the last 30 days</span></div><div><strong>${st.streak}</strong><span>${st.streak === 1 ? 'day' : 'days'} in a row</span></div><div><strong>${st.total.toLocaleString('en-US')}</strong><span>chapters in all</span></div></div>
+    ${heatmapHtml()}
     ${st.top.length ? `<h3 class="sec">Most read since you started</h3>${toc(st.top)}` : ''}${st.genres.length ? `<h3 class="sec">What you read</h3>${toc(st.genres)}` : ''}` : ''}
     <h3 class="sec">Bring your list</h3><div id="imp">${importHtml()}</div>
     <h3 class="sec">Same list on every device</h3><div id="cloud">${cloudHtml()}</div>
