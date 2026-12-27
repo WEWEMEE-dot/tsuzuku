@@ -1,0 +1,26 @@
+{
+  "name": "tsuzuku",
+  "version": "1.0.0",
+  "description": "A personal manga tracker. It keeps your place in every series, spots new chapters, shows manga that just started, and opens official chapters inside the app.",
+  "main": "sw.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WEWEMEE-dot/tsuzuku.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/WEWEMEE-dot/tsuzuku/issues"
+  },
+  "homepage": "https://github.com/WEWEMEE-dot/tsuzuku#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.63.0"
+  }
+}

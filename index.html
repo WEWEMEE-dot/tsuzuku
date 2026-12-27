@@ -488,11 +488,14 @@ let db = load();
 /* What you decide about a series, as opposed to what the app looks up. A change here gets a time stamp,
    so two devices can tell which of them has the newer word. */
 const MINE = ['list', 'ch', 'score', 'note', 'link', 'inApp', 'lag', 'rr'];
+const SYNC_SET = ['mode', 'safe', 'adult', 'kind', 'sort', 'sites', 'customSites', 'rmode', 'screenon', 'pageno', 'stickkind', 'follow', 'view', 'bg'];
 function stamp() {
   let changed = false;
   for (const e of Object.values(db.lib)) { const parts = MINE.map(k => e[k] || 0); if (e.fav) parts.push('fav'); const sig = JSON.stringify(parts); if (e.sig !== sig) { e.sig = sig; e.mod = Date.now(); changed = true; } }
   return changed;
 }
+function settingsStamp() { const pick = {}; for (const k of SYNC_SET) if (db.set[k] !== undefined) pick[k] = db.set[k]; return JSON.stringify(pick); }
+let _setSnap = settingsStamp();
 function save(now) {
   clearTimeout(saveTimer);
   const write = () => {
@@ -1830,7 +1833,7 @@ async function importAniList(name) {
   try {
     const items = await aniListOf(name); state.imp = before;
     if (!items.length) return tell(`${name} has no manga on a public AniList list.`);
-    db.set.follow = name; followed = Date.now(); save();
+    db.set.follow = name; followed = Date.now(); save(); nudgeSet();
     importItems(items, false, { from: 'AniList' });
   } catch (e) { state.imp = before; tell(e.kind === 'http' && e.status === 404 ? `AniList has no public list for “${name}”. Check the spelling, or that the profile isn't private.` : "Couldn't reach AniList. Try again in a minute."); }
 }
@@ -1917,6 +1920,13 @@ function mergeIn(far) {
   }
   for (const [id, g] of Object.entries(db.gone)) if (db.lib[id]) { if ((db.lib[id].mod || 0) > g.at) delete db.gone[id]; else { delete db.lib[id]; moved++; } }
   for (const [day, m] of Object.entries(far.log || {})) { const d = db.log[day] ||= {}; for (const [id, n] of Object.entries(m)) d[id] = Math.max(d[id] || 0, +n || 0); }
+  if (far.set) {
+    if (!db.setMod) db.setMod = {};
+    const fm = far.setMod || {};
+    if (!far.setMod && far.setAt) for (const k of SYNC_SET) if (far.set[k] !== undefined) fm[k] = far.setAt;
+    for (const k of SYNC_SET) { if (far.set[k] === undefined || (k === 'bg' && far.set[k] === 'custom')) continue; if ((fm[k] || 0) > (db.setMod[k] || 0)) { db.set[k] = far.set[k]; db.setMod[k] = fm[k]; } }
+    db.setAt = Math.max(db.setAt || 0, far.setAt || 0);
+  }
   return moved;
 }
 async function cloudSync(age = 0) {
@@ -1926,22 +1936,34 @@ async function cloudSync(age = 0) {
     if (!c.id) c.id = (await gh(c.key, '/gists?per_page=100')).find(g => g.files?.[FILE])?.id || '';
     let far = null;
     if (c.id) try { const f = (await gh(c.key, '/gists/' + c.id)).files?.[FILE]; far = f ? JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content) : null; } catch (e) { if (e.status !== 404) throw e; c.id = ''; }
+    const setBefore = settingsStamp();
     stamp(); const moved = far ? mergeIn(far) : 0;
-    if (!far || printOf(far) !== printOf(db)) {
-      const body = { description: 'My manga list, kept by the Tsuzuku app', files: { [FILE]: { content: JSON.stringify({ v: 1, lib: db.lib, log: db.log, gone: db.gone }) } } };
+    const setChanged = settingsStamp() !== setBefore;
+    const syncSet = {}; for (const k of SYNC_SET) if (db.set[k] !== undefined) syncSet[k] = db.set[k];
+    if (!far || printOf(far) !== printOf(db) || JSON.stringify(far.set || {}) !== JSON.stringify(syncSet) || (db.setAt || 0) !== (far.setAt || 0) || JSON.stringify(far.setMod || {}) !== JSON.stringify(db.setMod || {})) {
+      const body = { description: 'My manga list, kept by the Tsuzuku app', files: { [FILE]: { content: JSON.stringify({ v: 1, lib: db.lib, log: db.log, gone: db.gone, set: syncSet, setAt: db.setAt || 0, setMod: db.setMod || {} }) } } };
       if (c.id) await gh(c.key, '/gists/' + c.id, 'PATCH', body); else c.id = (await gh(c.key, '/gists', 'POST', { ...body, public: false })).id;
     }
     c.at = Date.now(); if (keyring().key === c.key) keyring(c); save(true); badge(); paintNav();
-    if (moved) { if (sheetOn() || book || win) state.dirty = true; else render(); }
+    _setSnap = settingsStamp();
+    if (setChanged) { applyMode(); applyBg(); }
+    if (moved || setChanged) { if (sheetOn() || book || win) state.dirty = true; else render(); }
   } catch (e) { cloud.err = e.status === 401 ? "GitHub didn't accept that key. It may have expired." : e.status === 403 || e.status === 404 ? "That key isn't allowed to use gists. Make one with gist ticked." : "Couldn't reach GitHub. It will try again."; }
   cloud.busy = false; paintCloud();
   if (cloud.again) { cloud.again = false; nudge(); }
 }
 /* A change was made here: send it on shortly, once the tapping stops. */
 function nudge() { if (!keyring().key) return; if (cloud.busy) { cloud.again = true; return; } clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudSync, 5000); }
+function nudgeSet() {
+  const now = Date.now(), cur = {}, prev = JSON.parse(_setSnap);
+  for (const k of SYNC_SET) if (db.set[k] !== undefined) cur[k] = db.set[k];
+  if (!db.setMod) db.setMod = {};
+  for (const k of SYNC_SET) if (JSON.stringify(cur[k]) !== JSON.stringify(prev[k])) db.setMod[k] = now;
+  db.setAt = now; _setSnap = JSON.stringify(cur); nudge();
+}
 function cloudHtml() {
   const c = keyring();
-  if (c.key) return `<p class="lede" style="padding-bottom:10px" role="status">${cloud.busy ? 'Syncing with your GitHub.' : cloud.err ? esc(cloud.err) : `On. Last synced ${ago(c.at || Date.now())}.`} Do the same on your other device, with a key of its own or this one, and both share this list.</p><div class="acts"><button class="btn solid" data-act="cloudnow">Sync now</button><button class="btn" data-act="cloudoff">Turn off on this device</button></div>`;
+  if (c.key) return `<p class="lede" style="padding-bottom:10px" role="status">${cloud.busy ? 'Syncing with your GitHub.' : cloud.err ? esc(cloud.err) : `On. Last synced ${ago(c.at || Date.now())}.`} Do the same on your other device, with a key of its own or this one, and both share this list.</p>${c.id ? `<p class="lede" style="padding:4px 0 10px;font-size:13px">Gist ID <code style="user-select:all;font-size:12px">${esc(c.id)}</code> <button class="btn" style="font-size:11px;padding:2px 8px;vertical-align:middle" data-act="copygist">Copy</button></p>` : ''}<div class="acts"><button class="btn solid" data-act="cloudnow">Sync now</button><button class="btn" data-act="cloudoff">Turn off on this device</button></div>`;
   return `<p class="lede" style="padding-bottom:10px">Your list can live in a secret gist (an unlisted note) on your own GitHub, so your phone and computer always match. <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Tsuzuku" target="_blank" rel="noopener">Make a key on GitHub</a>: pick how long it lasts, tap Generate token and copy it. Paste it here, then do the same on your other device.</p>${cloud.err ? `<div class="note"><h3>${esc(cloud.err)}</h3></div>` : ''}<form class="line" data-form="cloud"><label class="field"><span class="vh">GitHub key</span><input name="k" type="password" placeholder="Paste the key" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn solid">Turn on</button></form>`;
 }
 const paintCloud = () => { const b = $('#cloud'); if (b) b.innerHTML = cloudHtml(); };
@@ -2315,7 +2337,7 @@ const act = {
   sync: () => { if (state.tab === 'updates' && state.scope === 'all') return showEveryone(true); if (!entries().length) return; if (state.tab !== 'updates') act.tab({ dataset: { k: 'updates' } }); memo.clear(); cloudSync(); follow(true).then(() => check({ force: true })); },
   scope: b => { state.scope = b.dataset.k; render(); }, again: () => showEveryone(true),
   chart: b => { state.pop[b.dataset.c] = b.dataset.k; render(); }, recharts: () => { charts.err = null; render(); },
-  kind: b => { db.set.kind = b.dataset.k; save(); render(); }, newtab: b => { state.newTab = b.dataset.k; render(); }, shelf: b => { state.shelf = b.dataset.k; render(); },
+  kind: b => { db.set.kind = b.dataset.k; save(); nudgeSet(); render(); }, newtab: b => { state.newTab = b.dataset.k; render(); }, shelf: b => { state.shelf = b.dataset.k; render(); },
   retry: b => { const f = [...feeds.values()].find(f => f.id === b.dataset.f); if (f) { f.err = null; pull(f); } },
   to: b => { const id = +b.dataset.id; setChapter(id, +b.dataset.n); repaint(id); },
   rr: b => { const id = +b.dataset.id, e = mine(id); if (!e) return; e.rr = Math.max(0, +b.dataset.n || 0); save(); paintTrack(id); },
@@ -2336,13 +2358,13 @@ const act = {
   remove: b => { const id = +b.dataset.id, old = mine(id); delete db.lib[id]; db.gone[id] = { at: Date.now(), al: old.al }; save(); nudge(); badge(); state.dirty = true; closeTop(); toast(`Removed ${old.t}`, ['Undo', () => { delete db.gone[id]; delete old.sig; db.lib[id] = old; save(); render(); }]); },
   filters: () => go('filters'), unfilter: () => { state.filt = { ...state.filt, tags: [], st: '', from: '' }; render(); }, untag: b => { state.filt.tags = state.filt.tags.filter(t => t !== +b.dataset.id); render(); },
   ftag: b => { const id = +b.dataset.id, T = state.filt.tags; state.filt.tags = T.includes(id) ? T.filter(t => t !== id) : [...T, id]; b.setAttribute('aria-pressed', !T.includes(id)); state.dirty = true; },
-  mode: b => { db.set.mode = b.dataset.k; save(); applyMode(); $$('[data-act=mode]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
-  bgpick: b => { db.set.bg = b.dataset.k; save(); applyBg(); $$('.swatch').forEach(x => x.classList.toggle('on', x.dataset.k === b.dataset.k)); },
-  bgclear: async () => { try { await disk.del('__bg__'); } catch {} db.set.bg = 'default'; save(); applyBg(); openSettings(); },
+  mode: b => { db.set.mode = b.dataset.k; save(); nudgeSet(); applyMode(); $$('[data-act=mode]').forEach(x => x.setAttribute('aria-pressed', x === b)); },
+  bgpick: b => { db.set.bg = b.dataset.k; save(); nudgeSet(); applyBg(); $$('.swatch').forEach(x => x.classList.toggle('on', x.dataset.k === b.dataset.k)); },
+  bgclear: async () => { try { await disk.del('__bg__'); } catch {} db.set.bg = 'default'; save(); nudgeSet(); applyBg(); openSettings(); },
   impsee: seeImport, impdone: importDone, impagain: () => { const j = state.imp; if (j?.retry?.length && !j.busy) match(j); },
   export: exportList, tip: () => { db.set.tip = true; save(); render(); },
   install: async () => { const i = installer; if (!i) return; i.prompt(); if ((await i.userChoice)?.outcome === 'accepted') installer = null; },
-  cloudnow: () => cloudSync(), cloudoff: () => { disableAlerts().catch(() => {}); keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); paintAlerts(); toast('Off. The copy on your GitHub is still there.'); },
+  cloudnow: () => cloudSync(), copygist: () => { const id = keyring().id; if (id) navigator.clipboard.writeText(id).then(() => toast('Gist ID copied.')).catch(() => toast('Could not copy. Select the ID and copy it by hand.')); }, cloudoff: () => { disableAlerts().catch(() => {}); keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); paintAlerts(); toast('Off. The copy on your GitHub is still there.'); },
   alerton: () => enableAlerts(), alertoff: () => disableAlerts(),
   wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.c.charts', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
   readin: b => { state.win = { id: +b.dataset.id, u: b.dataset.u }; go('w-' + b.dataset.id); }, closewin: leaveWin,
@@ -2358,12 +2380,12 @@ const act = {
   rmode: b => { book.mode = db.set.rmode = b.dataset.k; save(); drawPages(); }, nextfree: () => { const n = book.f.free + 1; history.replaceState(null, '', '#r-free' + n); trail[trail.length - 1] = 'r-free' + n; openPages('free' + n); },
   finch: b => { const { series, ch } = book.f; if (mine(series)) { if (ch > mine(series).ch) setChapter(series, ch); else toast(`You're already at ${mine(series).ch}`); state.dirty = true; } b.disabled = true; },
   gosites: () => { state.jump = 'siteprefs'; if (state.tab === 'settings') render(); else go('settings'); },
-  siteup: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i > 0) { [S[i - 1], S[i]] = [S[i], S[i - 1]]; save(); paintSitePrefs(); } },
-  sitedn: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i >= 0 && i < S.length - 1) { [S[i], S[i + 1]] = [S[i + 1], S[i]]; save(); paintSitePrefs(); } },
-  siterm: b => { db.set.sites = db.set.sites.filter(h => h !== b.dataset.h); save(); paintSitePrefs(); },
-  csiterm: b => { db.set.customSites = (db.set.customSites || []).filter((_, i) => i !== +b.dataset.i); save(); paintSitePrefs(); },
-  defrmode: b => { db.set.rmode = b.dataset.k; save(); render(); },
-  defkind: b => { db.set.kind = b.dataset.k; save(); render(); }
+  siteup: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i > 0) { [S[i - 1], S[i]] = [S[i], S[i - 1]]; save(); nudgeSet(); paintSitePrefs(); } },
+  sitedn: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i >= 0 && i < S.length - 1) { [S[i], S[i + 1]] = [S[i + 1], S[i]]; save(); nudgeSet(); paintSitePrefs(); } },
+  siterm: b => { db.set.sites = db.set.sites.filter(h => h !== b.dataset.h); save(); nudgeSet(); paintSitePrefs(); },
+  csiterm: b => { db.set.customSites = (db.set.customSites || []).filter((_, i) => i !== +b.dataset.i); save(); nudgeSet(); paintSitePrefs(); },
+  defrmode: b => { db.set.rmode = b.dataset.k; save(); nudgeSet(); render(); },
+  defkind: b => { db.set.kind = b.dataset.k; save(); nudgeSet(); render(); }
 };
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
@@ -2376,16 +2398,16 @@ const change = {
   list: el => { const e = mine(+el.dataset.id); e.list = el.value; if (el.value === 'done' && e.latest != null && e.st === 'completed') e.ch = Math.max(e.ch, e.latest); save(); badge(); state.dirty = true; paintTrack(e.id); paintNav(); if (el.value === 'reading') check({ ids: [e.id] }); },
   lag: el => { const e = mine(+el.dataset.id); e.lag = Math.max(0, Math.min(99, Math.round(+el.value) || 0)); save(); badge(); repaint(e.id); state.dirty = true; },
   which: el => pickOther(+el.dataset.k, +el.value),
-  follow: el => { if (!el.checked) { db.set.follow = ''; save(); paintImport(); toast('No longer following that AniList list. Your series stay here.'); } },
+  follow: el => { if (!el.checked) { db.set.follow = ''; save(); nudgeSet(); paintImport(); toast('No longer following that AniList list. Your series stay here.'); } },
   inapp: el => { const e = mine(+el.dataset.id); e.inApp = el.checked; save(); paintLinks(e.id, known.get(e.id)); paintTrack(e.id); state.dirty = true; },
-  bgcustcol: el => { db.set.bg = el.value; save(); applyBg(); $$('.swatch').forEach(x => x.classList.toggle('on', false)); },
-  screenon: el => { db.set.screenon = el.checked; save(); },
-  pageno: el => { db.set.pageno = el.checked; save(); },
-  stickkind: el => { db.set.stickkind = el.checked; save(); render(); },
-  defsort: el => { db.set.sort = el.value; save(); },
-  kind: el => { db.set.kind = el.value; save(); render(); }, newsort: el => { state.newSort = el.value; render(); },
-  note: el => { mine(+el.dataset.id).note = el.value; save(); }, sort: el => { db.set.sort = el.value; save(); render(); }, safe: el => { db.set.safe = el.checked; save(); state.dirty = true; },
-  adult: el => { db.set.adult = el.checked; save(); cacheRm('charts'); charts.v = null; charts.at = 0; state.dirty = true; loadCharts(); },
+  bgcustcol: el => { db.set.bg = el.value; save(); nudgeSet(); applyBg(); $$('.swatch').forEach(x => x.classList.toggle('on', false)); },
+  screenon: el => { db.set.screenon = el.checked; save(); nudgeSet(); },
+  pageno: el => { db.set.pageno = el.checked; save(); nudgeSet(); },
+  stickkind: el => { db.set.stickkind = el.checked; save(); nudgeSet(); render(); },
+  defsort: el => { db.set.sort = el.value; save(); nudgeSet(); },
+  kind: el => { db.set.kind = el.value; save(); nudgeSet(); render(); }, newsort: el => { state.newSort = el.value; render(); },
+  note: el => { mine(+el.dataset.id).note = el.value; save(); }, sort: el => { db.set.sort = el.value; save(); nudgeSet(); render(); }, safe: el => { db.set.safe = el.checked; save(); nudgeSet(); state.dirty = true; },
+  adult: el => { db.set.adult = el.checked; save(); nudgeSet(); cacheRm('charts'); charts.v = null; charts.at = 0; state.dirty = true; loadCharts(); },
   fsort: el => { state.filt.sort = el.value; state.dirty = true; }, fst: el => { state.filt.st = el.value; state.dirty = true; }, ffrom: el => { state.filt.from = el.value; state.dirty = true; }
 };
 document.addEventListener('change', ev => { const t = ev.target; if (t.dataset.change) change[t.dataset.change]?.(t); else if (t.dataset.file === 'bgimg' && t.files[0]) { const f = t.files[0]; if (!f.type.startsWith('image/')) return; disk.put({ id: '__bg__', blob: f, added: Date.now() }).then(() => { db.set.bg = 'custom'; save(); applyBg(); openSettings(); }); t.value = ''; } else if (t.dataset.file && t.files[0]) { importFile(t.files[0]); t.value = ''; } else if (t.id === 'files') { addFiles(t.files); t.value = ''; } });
@@ -2402,8 +2424,8 @@ document.addEventListener('submit', ev => {
   if (f.dataset.form === 'cloud') { const key = f.elements.k.value.trim(); if (key) { keyring({ key }); cloud.asked = 0; document.activeElement?.blur(); cloudSync().then(() => { if (!cloud.err) toast('Your list is on your GitHub now.'); else if (/accept|allowed/.test(cloud.err)) { keyring(null); paintCloud(); } }); } }
   if (f.dataset.form === 'anilist') { importAniList(f.elements.u.value); document.activeElement?.blur(); }
   if (f.dataset.form === 'link') { let u = f.elements.u.value.trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; const e = mine(+f.dataset.id); try { if (u) new URL(u); e.link = u; save(); state.dirty = true; paintLinks(e.id, known.get(e.id)); paintTrack(e.id); toast(u ? 'Your Read button opens that link now' : 'Link removed'); } catch { toast("That doesn't look like a web address."); } }
-  if (f.dataset.form === 'csite') { const n = f.elements.n.value.trim(), u = f.elements.u.value.trim(); if (!n || !u) return toast('Give the site a name and URL.'); let url = u; if (!/^https?:\/\//i.test(url)) url = 'https://' + url; try { new URL(url); } catch { return toast("That doesn't look like a web address."); } if (!db.set.customSites) db.set.customSites = []; db.set.customSites.push({ name: n, url }); save(); f.reset(); paintSitePrefs(); toast(`${n} added`); }
-  if (f.dataset.form === 'siteadd') { const h = f.elements.h.value; if (h && !(db.set.sites || []).includes(h)) { db.set.sites.push(h); save(); paintSitePrefs(); } }
+  if (f.dataset.form === 'csite') { const n = f.elements.n.value.trim(), u = f.elements.u.value.trim(); if (!n || !u) return toast('Give the site a name and URL.'); let url = u; if (!/^https?:\/\//i.test(url)) url = 'https://' + url; try { new URL(url); } catch { return toast("That doesn't look like a web address."); } if (!db.set.customSites) db.set.customSites = []; db.set.customSites.push({ name: n, url }); save(); nudgeSet(); f.reset(); paintSitePrefs(); toast(`${n} added`); }
+  if (f.dataset.form === 'siteadd') { const h = f.elements.h.value; if (h && !(db.set.sites || []).includes(h)) { db.set.sites.push(h); save(); nudgeSet(); paintSitePrefs(); } }
   if (f.dataset.form === 'tie') { const id = +f.elements.s.value, c = parseFloat(f.elements.c.value); if (!id || !Number.isFinite(c)) return toast('Pick a series and type the chapter.'); Object.assign(book.f, { series: id, ch: c }); keepPlace(); const at = book.at; drawPages(); book.at = at; setTimeout(() => $('.fin').scrollIntoView({ behavior: 'instant', inline: 'center' }), 60); toast('Linked'); }
 });
 document.addEventListener('keydown', ev => {
