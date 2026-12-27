@@ -205,6 +205,9 @@ li:nth-child(-n+3)>.rank{background:var(--spot);color:var(--onspot)}
 .hero h2{font:400 clamp(23px,6.6vw,31px)/1.1 var(--big);overflow-wrap:anywhere;text-wrap:balance}
 .hero h2.long{font-size:20px}
 .hero p{margin-top:7px;color:var(--soft);font-size:15px;line-height:1.35}
+.fav{background:none;border:none;padding:4px;cursor:pointer;color:var(--soft)}.fav .ico{width:22px;height:22px}.fav[aria-pressed=true]{color:var(--spot)}.fav[aria-pressed=true] .ico{fill:var(--spot);stroke:var(--spot)}
+.row .fav{position:absolute;right:0;top:12px}
+.card .fav{position:absolute;left:4px;top:4px;z-index:1;background:rgba(0,0,0,.45);border-radius:50%;padding:5px;color:#fff}.card .fav[aria-pressed=true]{color:#fbbf24}.card .fav[aria-pressed=true] .ico{fill:#fbbf24;stroke:#fbbf24}.card .fav .ico{width:16px;height:16px}
 .track{background:var(--sheet);border:2px solid var(--ink);border-radius:6px;padding:14px;display:grid;gap:14px}
 .duo{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px;align-items:end}
 .duo>div>span{display:block;font-size:14px;color:var(--soft);margin-bottom:5px}
@@ -412,7 +415,8 @@ const ICON = {
   check: '<path d="M4 12.800l5.2 5.200L20 6.5"/>', plus: '<path d="M12 4v16M4 12h16"/>', minus: '<path d="M4 12h16"/>',
   x: '<path d="M5 5l14 14M19 5L5 19"/>', out: '<path d="M9.5 5H4.500v14.500H19v-5M13.5 4H20.500v7M20 4.500l-9 9"/>',
   pin: '<path d="M6 3.500h12v17l-6-4.6-6 4.600z"/>', back: '<path d="M15 4l-8 8 8 8"/>', filter: '<path d="M3 5h18l-7 8.200V20l-4-2.200v-4.600z"/>',
-  bin: '<path d="M4 6.500h16M9 6V3.500h6V6M6 6.500l1 14h10l1-14"/>'
+  bin: '<path d="M4 6.500h16M9 6V3.500h6V6M6 6.500l1 14h10l1-14"/>',
+  star: '<path d="M12 2.5l2.6 5.7 6.2.7-4.6 4.2 1.3 6.1L12 16.1l-5.5 3.1 1.3-6.1-4.6-4.2 6.2-.7z"/>'
 };
 const ico = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const wordmark = `<svg viewBox="0 -10 2950 935" aria-hidden="true"><path d="${GLYPH.tsu}"/><path transform="translate(1000)" d="${GLYPH.du}"/><path transform="translate(2000)" d="${GLYPH.ku}"/></svg>`;
@@ -444,7 +448,7 @@ let db = load();
 const MINE = ['list', 'ch', 'score', 'note', 'link', 'inApp', 'lag'];
 function stamp() {
   let changed = false;
-  for (const e of Object.values(db.lib)) { const sig = JSON.stringify(MINE.map(k => e[k] || 0)); if (e.sig !== sig) { e.sig = sig; e.mod = Date.now(); changed = true; } }
+  for (const e of Object.values(db.lib)) { const parts = MINE.map(k => e[k] || 0); if (e.fav) parts.push('fav'); const sig = JSON.stringify(parts); if (e.sig !== sig) { e.sig = sig; e.mod = Date.now(); changed = true; } }
   return changed;
 }
 function save(now) {
@@ -948,7 +952,7 @@ const shortName = n => n.length > 14 ? n.slice(0, 13) + '…' : n;
 
 function row(e) {
   const n = left(e), next = Math.floor(e.ch) + 1, to = n === 1 ? newest(e) : next, r = readLink(e);
-  return `<li class="row" data-row="${e.id}">
+  return `<li class="row" data-row="${e.id}" style="position:relative">
     <button data-act="open" data-id="${e.id}" aria-label="Open ${esc(e.t)}">${cov(e, '76px')}</button>
     <div><div class="lead"><h3><button data-act="open" data-id="${e.id}">${esc(e.t)}</button></h3><i></i><strong>${newest(e)}</strong></div>
       <p class="sub">${e.up && Date.now() - e.up < 3 * DAY ? `<em>New ${ago(e.up)}.</em> ` : ''}${e.ch ? `You're on ${e.ch}, ${n} to go.` : `${count(n, 'chapter')} waiting.`}</p>
@@ -959,7 +963,7 @@ function row(e) {
 
 function clearHtml() {
   const due = new Map(entries('reading').filter(e => !left(e)).map(e => [e, nextUp(e)]));
-  return [...due.keys()].sort((a, b) => (due.get(a)?.at ?? 9.1e15) - (due.get(b)?.at ?? 9.1e15) || (b.read || 0) - (a.read || 0)).map(e => {
+  return [...due.keys()].sort((a, b) => (b.fav || 0) - (a.fav || 0) || (due.get(a)?.at ?? 9.1e15) - (due.get(b)?.at ?? 9.1e15) || (b.read || 0) - (a.read || 0)).map(e => {
     const sub = e.st !== 'releasing' ? STATES[e.st] || '' : due.get(e)?.say || '';
     return `<li><button data-act="open" data-id="${e.id}" aria-label="Open ${esc(e.t)}">${cov(e, '46px')}</button><div><div class="lead"><h3><button data-act="open" data-id="${e.id}">${esc(e.t)}</button></h3><i></i><strong>${newest(e) ?? e.ch}</strong></div>${sub ? `<p class="sub">${sub}</p>` : ''}</div></li>`;
   }).join('');
@@ -972,7 +976,7 @@ const TABS = { updates: ['Updates', '続'], new: ['New', '新'], browse: ['Brows
 const screens = {
   updates() {
     if (!entries().length) return welcome();
-    const reading = entries('reading'), due = reading.filter(left).sort((a, b) => (b.up || 0) - (a.up || 0) || left(a) - left(b) || a.t.localeCompare(b.t));
+    const reading = entries('reading'), due = reading.filter(left).sort((a, b) => (b.fav || 0) - (a.fav || 0) || (b.up || 0) - (a.up || 0) || left(a) - left(b) || a.t.localeCompare(b.t));
     const total = due.reduce((n, e) => n + left(e), 0), clear = reading.filter(e => !left(e));
     const all = state.scope === 'all';
     const head = all ? 'Fresh for everyone' : total ? `${count(total, 'chapter')} to read` : reading.length ? "You're all caught up" : 'Nothing in progress';
@@ -1056,7 +1060,8 @@ function results() {
 
 const shelfCard = e => {
   const n = left(e), top = newest(e), pc = top ? Math.min(100, e.ch / top * 100) : 0;
-  return `<article class="card" data-lib="${e.id}"><button class="open" data-act="open" data-id="${e.id}">${cov(e, '(min-width:760px) 150px, 31vw')}<span class="two">${esc(e.t)}</span></button>
+  return `<article class="card" data-lib="${e.id}" style="position:relative"><button class="open" data-act="open" data-id="${e.id}">${cov(e, '(min-width:760px) 150px, 31vw')}<span class="two">${esc(e.t)}</span></button>
+    ${e.fav ? `<button class="fav" data-act="fav" data-id="${e.id}" aria-pressed="true" aria-label="Remove ${esc(e.t)} from favorites">${ico('star')}</button>` : ''}
     ${n && e.list === 'reading' ? `<span class="flag" aria-label="${n} unread">${n > 999 ? '999+' : n}</span>` : ''}
     <p class="sub">${e.list === 'plan' && !e.ch ? (top ? count(top, 'chapter') : STATES[e.st]) : `${e.ch}${top != null ? ` of ${top}` : ''}`}</p>${e.list === 'plan' && !e.ch ? '' : `<div class="prog"><i style="width:${pc}%"></i></div>`}</article>`;
 };
@@ -1260,7 +1265,7 @@ function paintTrack(id, s = known.get(id)) {
   const n = left(e), r = readLink(e), from = { readers: `spotted from what readers logged, checked ${ago(e.chk || Date.now())}`, catalogue: 'from the catalogue, which can run a few days behind', final: 'the full count, the series is complete', you: 'set by you' }[e.src];
   const am = [...(s?.anime?.end || '').matchAll(/Chap(?:ter)?\.?\s*(\d+)/gi)].at(-1);
   box.innerHTML = `<div class="track">
-    <label class="field"><span class="vh">List</span><select data-change="list" data-id="${id}">${Object.entries(LISTS).map(([k, t]) => `<option value="${k}"${e.list === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+    <div class="line" style="justify-content:space-between"><label class="field" style="flex:1"><span class="vh">List</span><select data-change="list" data-id="${id}">${Object.entries(LISTS).map(([k, t]) => `<option value="${k}"${e.list === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label><button class="fav" data-act="fav" data-id="${id}" aria-pressed="${!!e.fav}" aria-label="${e.fav ? 'Remove from favorites' : 'Add to favorites'}">${ico('star')}</button></div>
     <div class="duo"><div><span id="lblCh">I've read up to</span><div class="step"><button data-act="to" data-id="${id}" data-n="${Math.max(0, Math.ceil(e.ch) - 1)}" aria-label="One chapter back">${ico('minus')}</button><input id="ch" type="number" inputmode="decimal" min="0" step="any" value="${e.ch}" aria-labelledby="lblCh" data-change="ch" data-id="${id}"><button data-act="to" data-id="${id}" data-n="${Math.floor(e.ch) + 1}" aria-label="One chapter forward">${ico('plus')}</button></div></div>
     <div><span>Newest</span><strong>${newest(e) ?? '?'}</strong></div></div>
     ${n ? `<div>${ticks(e)}<div class="acts">${r ? readBtn(e, r, 'spot') : ''}<button class="btn" data-act="to" data-id="${id}" data-n="${newest(e)}">Mark all ${n} read</button></div></div>` : ''}
@@ -1351,6 +1356,7 @@ function openSettings() {
     ${st.top.length ? `<h3 class="sec">Most read since you started</h3>${toc(st.top)}` : ''}${st.genres.length ? `<h3 class="sec">What you read</h3>${toc(st.genres)}` : ''}` : ''}
     <h3 class="sec">Bring your list</h3><div id="imp">${importHtml()}</div>
     <h3 class="sec">Same list on every device</h3><div id="cloud">${cloudHtml()}</div>
+    <h3 class="sec">Alerts</h3><div id="alerts">${alertsHtml()}</div>
     <h3 class="sec">Back up</h3><p class="lede" style="padding-bottom:10px">Your list is saved in this browser. Keep a copy somewhere safe, or use it to move to another device.</p>
     <div class="acts"><button class="btn solid" data-act="export">Save a backup</button><label class="btn">Restore<input class="vh" type="file"${takes('.json,application/json')} data-file="import"></label></div>
     <h3 class="sec">Where the data comes from</h3><p class="lede">Series, covers and official links: <a href="https://mangabaka.org" target="_blank" rel="noopener">MangaBaka</a> and its sources, shared under CC BY-NC-SA 4.0. New chapters: what readers log on <a href="https://anilist.co" target="_blank" rel="noopener">AniList</a>. That can run ahead of the free official English release by a few days, or a few chapters on sites with early access. If yours is behind, say so on the page of that series.</p>
@@ -1680,7 +1686,7 @@ async function importFile(file) {
 
 /* ---------- one list on every device, kept in a secret gist on your own GitHub ----------
    The key stays in this browser only. It is never written to the gist or to a backup. */
-const FILE = 'tsuzuku.json', cloud = { busy: false, again: false, err: '', timer: 0, asked: 0 };
+const FILE = 'tsuzuku.json', ALERTS_FILE = 'tsuzuku-alerts.json', cloud = { busy: false, again: false, err: '', timer: 0, asked: 0 };
 const keyring = v => { try { if (v === null) localStorage.removeItem('tsuzuku.gh'); else if (v) localStorage.setItem('tsuzuku.gh', JSON.stringify(v)); return JSON.parse(localStorage.getItem('tsuzuku.gh')) || {}; } catch { return {}; } };
 const gh = (key, path, method = 'GET', body) => http('https://api.github.com' + path, { method, cache: 'no-store', headers: { Authorization: 'Bearer ' + key, Accept: 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }, 25000);
 /* Two copies hold the same thing when their stamps, removals and reading days match. */
@@ -1692,7 +1698,7 @@ function mergeIn(far) {
     if (!num(id) || typeof f?.t !== 'string') continue;
     const e = db.lib[id]; f.id = +id; if (!LISTS[f.list]) f.list = 'reading'; f.ch = +f.ch || 0;
     if (!e) { if (!((db.gone[id]?.at || 0) > (f.mod || 0))) { db.lib[id] = f; moved++; } continue; }
-    if ((f.mod || 0) > (e.mod || 0)) { for (const k of [...MINE, 'sig', 'mod']) e[k] = f[k]; e.read = Math.max(e.read || 0, f.read || 0); moved++; }
+    if ((f.mod || 0) > (e.mod || 0)) { for (const k of [...MINE, 'fav', 'sig', 'mod']) e[k] = f[k]; e.read = Math.max(e.read || 0, f.read || 0); moved++; }
     if ((f.chk || 0) > (e.chk || 0)) for (const k of ['latest', 'base', 'src', 'up', 'chk', 'st']) e[k] = f[k];
     if ((f.paceAt || 0) > (e.paceAt || 0)) for (const k of ['gap', 'last', 'paceAt']) e[k] = f[k];
     for (const k of ['aka', 'off', 'genres', 'got', 'al', 'mal']) e[k] ??= f[k];
@@ -1727,6 +1733,126 @@ function cloudHtml() {
   return `<p class="lede" style="padding-bottom:10px">Your list can live in a secret gist (an unlisted note) on your own GitHub, so your phone and computer always match. <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Tsuzuku" target="_blank" rel="noopener">Make a key on GitHub</a>: pick how long it lasts, tap Generate token and copy it. Paste it here, then do the same on your other device.</p>${cloud.err ? `<div class="note"><h3>${esc(cloud.err)}</h3></div>` : ''}<form class="line" data-form="cloud"><label class="field"><span class="vh">GitHub key</span><input name="k" type="password" placeholder="Paste the key" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn solid">Turn on</button></form>`;
 }
 const paintCloud = () => { const b = $('#cloud'); if (b) b.innerHTML = cloudHtml(); };
+
+/* ---------- alerts: push notifications for favorites and most-read ---------- */
+const alertState = { sub: null, checking: false };
+
+function alertsHtml() {
+  const c = keyring();
+  if (!c.key) return '<p class="lede">Turn on syncing above first. Alerts need your list on GitHub to work.</p>';
+  if (!standalone() && /iPhone|iPad/.test(navigator.userAgent)) return '<p class="lede">Add this app to your Home Screen first, then come back here to turn on alerts.</p>';
+  if (!('PushManager' in window)) return '<p class="lede">This browser doesn\'t support push notifications.</p>';
+  if (Notification.permission === 'denied') return '<p class="lede">Notifications are blocked. Allow them in your browser settings to get alerts.</p>';
+
+  const favs = entries('reading').filter(e => e.fav);
+  const topRead = topReadSeries();
+  const alertIds = new Set([...favs.map(e => String(e.id)), ...topRead.map(e => String(e.id))]);
+  const alertSeries = entries('reading').filter(e => alertIds.has(String(e.id)));
+
+  const subbed = alertState.sub;
+  if (subbed) {
+    return `<p class="lede" style="padding-bottom:10px">On. You'll get a notification when your favorites or most-read series have a new chapter. The check runs about every 3 hours.</p>
+      ${alertSeries.length ? `<p class="sub" style="margin-bottom:10px">Watching: ${alertSeries.map(e => `<b>${esc(e.t)}</b>`).join(', ')}</p>` : ''}
+      <div class="acts"><button class="btn" data-act="alertoff">Turn off on this device</button></div>`;
+  }
+  return `<p class="lede" style="padding-bottom:10px">Get notified when your favorites or most-read series have a new chapter, even when the app is closed. The check runs about every 3 hours on GitHub.</p>
+    ${alertSeries.length ? `<p class="sub" style="margin-bottom:10px">Would watch: ${alertSeries.map(e => `<b>${esc(e.t)}</b>`).join(', ')}</p>` : '<p class="sub" style="margin-bottom:10px">Star some series as favorites first, or read a few chapters so your most-read show up here.</p>'}
+    <div class="acts"><button class="btn solid" data-act="alerton"${!alertSeries.length ? ' disabled' : ''}>Turn on alerts</button></div>`;
+}
+const paintAlerts = () => { const b = $('#alerts'); if (b) b.innerHTML = alertsHtml(); };
+
+function topReadSeries() {
+  const counts = {}, cutoff = dayBack(90);
+  for (const [day, m] of Object.entries(db.log)) {
+    if (day < cutoff) continue;
+    for (const [id, n] of Object.entries(m)) if (mine(+id)?.list === 'reading') counts[id] = (counts[id] || 0) + (+n || 0);
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => mine(+id)).filter(Boolean);
+}
+
+async function enableAlerts() {
+  const c = keyring(); if (!c.key) return;
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Notifications were not allowed.'); return; }
+
+    const reg = await navigator.serviceWorker.ready;
+    let vapidKeys = null;
+
+    const gist = await gh(c.key, '/gists/' + c.id);
+    const alertFile = gist.files?.[ALERTS_FILE];
+    let alertData = alertFile ? JSON.parse(alertFile.truncated ? await (await fetch(alertFile.raw_url)).text() : alertFile.content) : null;
+
+    if (alertData?.vapid?.pub && alertData?.vapid?.private) {
+      vapidKeys = alertData.vapid;
+    } else {
+      const keyPair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+      const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
+      const privJwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey);
+      vapidKeys = { pub: btoa(String.fromCharCode(...pubRaw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), private: privJwk };
+      alertData = { v: 1, vapid: vapidKeys, devices: {} };
+    }
+
+    const pubBytes = Uint8Array.from(atob(vapidKeys.pub.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      const existingKey = new Uint8Array(sub.options.applicationServerKey);
+      if (existingKey.length !== pubBytes.length || existingKey.some((b, i) => b !== pubBytes[i])) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+    }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pubBytes });
+
+    const devId = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(sub.endpoint))))).slice(0, 12);
+    alertData.devices = alertData.devices || {};
+    alertData.devices[devId] = { sub: sub.toJSON(), at: Date.now() };
+
+    const body = { files: { [ALERTS_FILE]: { content: JSON.stringify(alertData) } } };
+    await gh(c.key, '/gists/' + c.id, 'PATCH', body);
+
+    alertState.sub = sub;
+    paintAlerts();
+    toast('Alerts are on.');
+  } catch (e) { toast('Could not set up alerts. Check your connection and try again.'); }
+}
+
+async function disableAlerts() {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    alertState.sub = null;
+
+    const c = keyring();
+    if (c.key && c.id) {
+      try {
+        const gist = await gh(c.key, '/gists/' + c.id);
+        const alertFile = gist.files?.[ALERTS_FILE];
+        if (alertFile) {
+          const alertData = JSON.parse(alertFile.truncated ? await (await fetch(alertFile.raw_url)).text() : alertFile.content);
+          if (alertData.devices) {
+            if (sub) {
+              const devId = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(sub.endpoint))))).slice(0, 12);
+              delete alertData.devices[devId];
+            }
+            await gh(c.key, '/gists/' + c.id, 'PATCH', { files: { [ALERTS_FILE]: { content: JSON.stringify(alertData) } } });
+          }
+        }
+      } catch { /* best effort */ }
+    }
+    paintAlerts();
+    toast('Alerts are off on this device.');
+  } catch { toast('Could not turn off alerts.'); }
+}
+
+async function checkAlertSub() {
+  if (!('PushManager' in window) || !standalone() && /iPhone|iPad/.test(navigator.userAgent)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    alertState.sub = await reg.pushManager.getSubscription();
+  } catch { /* silent */ }
+}
 
 async function exportList() {
   const file = new File([JSON.stringify(db, null, 1)], `tsuzuku-backup-${isoDay()}.json`, { type: 'application/json' });
@@ -1988,6 +2114,7 @@ const act = {
   pin: b => { const e = mine(+b.dataset.id); e.link = b.dataset.u; save(); paintLinks(e.id, known.get(e.id)); paintTrack(e.id); state.dirty = true; toast(`Your Read button now opens ${linkName(e)}`); },
   more: b => { $('#desc').classList.remove('cut'); b.remove(); },
   tag: b => { const id = +b.dataset.id; TAGNAME[id] ||= b.dataset.n; state.filt = { tags: [id], st: '', sort: 'popularity_asc', from: '' }; state.q = ''; state.scroll.browse = 0; history.replaceState(null, '', '#browse'); trail.length = 0; if (state.tab === 'browse') { shutSheet(); render(); scrollTo(0, 0); } route(); },
+  fav: b => { const e = mine(+b.dataset.id); e.fav = e.fav ? 0 : 1; save(); b.setAttribute('aria-pressed', !!e.fav); b.setAttribute('aria-label', e.fav ? 'Remove from favorites' : 'Add to favorites'); state.dirty = true; toast(e.fav ? `${e.t} is a favorite now` : `Removed ${e.t} from favorites`); },
   score: b => { const e = mine(+b.dataset.id), n = +b.dataset.n; e.score = e.score === n ? 0 : n; save(); $$('.score button').forEach((x, i) => { x.classList.toggle('on', i < e.score); x.setAttribute('aria-pressed', i + 1 === e.score); }); },
   remove: b => { const id = +b.dataset.id, old = mine(id); delete db.lib[id]; db.gone[id] = { at: Date.now(), al: old.al }; save(); nudge(); badge(); state.dirty = true; closeTop(); toast(`Removed ${old.t}`, ['Undo', () => { delete db.gone[id]; delete old.sig; db.lib[id] = old; save(); render(); }]); },
   filters: () => go('filters'), unfilter: () => { state.filt = { ...state.filt, tags: [], st: '', from: '' }; render(); }, untag: b => { state.filt.tags = state.filt.tags.filter(t => t !== +b.dataset.id); render(); },
@@ -1998,7 +2125,8 @@ const act = {
   impsee: seeImport, impdone: importDone, impagain: () => { const j = state.imp; if (j?.retry?.length && !j.busy) match(j); },
   export: exportList, tip: () => { db.set.tip = true; save(); render(); },
   install: async () => { const i = installer; if (!i) return; i.prompt(); if ((await i.userChoice)?.outcome === 'accepted') installer = null; },
-  cloudnow: () => cloudSync(), cloudoff: () => { keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); toast('Off. The copy on your GitHub is still there.'); },
+  cloudnow: () => cloudSync(), cloudoff: () => { disableAlerts().catch(() => {}); keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); paintAlerts(); toast('Off. The copy on your GitHub is still there.'); },
+  alerton: () => enableAlerts(), alertoff: () => disableAlerts(),
   wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.c.charts', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
   readin: b => { state.win = { id: +b.dataset.id, u: b.dataset.u }; go('w-' + b.dataset.id); }, closewin: leaveWin,
   readout: b => { const e = mine(+b.dataset.id); if (e) state.went = { id: e.id, ch: e.ch, at: Date.now() }; },
@@ -2080,7 +2208,7 @@ if (state.imp?.cut) resume();
 cloudSync(); follow();
 if (entries().length && Date.now() - db.at.check > 2 * HOUR) check(); else setTimeout(lookAhead, 4000);
 navigator.storage?.persist?.().catch?.(() => {});
-if ('serviceWorker' in navigator && isSecureContext && /^http/.test(location.protocol)) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if ('serviceWorker' in navigator && isSecureContext && /^http/.test(location.protocol)) navigator.serviceWorker.register('./sw.js').then(() => checkAlertSub()).catch(() => {});
 
 window.tsuzuku = { newestFrom, settle, norm, parseCsv, zipPages, paceOf, nextUp, mergeIn, cloudSync, follow, whereToRead, get db() { return db; } };   // handy for testing in the console
 })();
