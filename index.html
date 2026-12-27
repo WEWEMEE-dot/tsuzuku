@@ -485,6 +485,7 @@ function load() {
   return b;
 }
 let db = load();
+if (db.set.sites) db.set.sites = db.set.sites.filter(h => !/^(www\.)?webtoons\.com$/.test(h));
 /* What you decide about a series, as opposed to what the app looks up. A change here gets a time stamp,
    so two devices can tell which of them has the newer word. */
 const MINE = ['list', 'ch', 'score', 'note', 'link', 'inApp', 'lag', 'rr'];
@@ -668,7 +669,7 @@ function norm(d) {
 }
 
 const SITES = {
-  'mangaplus.shueisha.co.jp': 'MANGA Plus', 'viz.com': 'VIZ', 'webtoons.com': 'WEBTOON', 'kmanga.kodansha.com': 'K MANGA', 'tapas.io': 'Tapas', 'tappytoon.com': 'Tappytoon',
+  'mangaplus.shueisha.co.jp': 'MANGA Plus', 'viz.com': 'VIZ', 'kmanga.kodansha.com': 'K MANGA', 'tapas.io': 'Tapas', 'tappytoon.com': 'Tappytoon',
   'lezhinus.com': 'Lezhin', 'lezhin.com': 'Lezhin', 'manta.net': 'Manta', 'comikey.com': 'Comikey', 'yenpress.com': 'Yen Press', 'kodansha.us': 'Kodansha', 'azuki.co': 'Azuki', 'omoi.com': 'Omoi',
   'sevenseasentertainment.com': 'Seven Seas', 'squareenixmangaandbooks.square-enix-games.com': 'Square Enix', 'manga-up.com': 'MANGA UP!', 'global.manga-up.com': 'MANGA UP!', 'crunchyroll.com': 'Crunchyroll Manga',
   'comic.naver.com': 'Naver Webtoon', 'series.naver.com': 'Naver Series', 'page.kakao.com': 'KakaoPage', 'webtoon.kakao.com': 'Kakao Webtoon', 'pocketcomics.com': 'Pocket Comics', 'inkr.com': 'INKR', 'bookwalker.jp': 'BookWalker',
@@ -686,10 +687,10 @@ const TONGUE = { en: 'English', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', fr:
 const tongue = l => TONGUE[l] || (/^zh/.test(l || '') ? 'Chinese' : '');
 
 /* Official places to read, English first, then the original language. */
-const GONE = /^https?:\/\/([\w-]+\.)*pocketcomics\.com(\/|$)/i;   // closed; strangers run something else at that address now
+const GONE = /^https?:\/\/([\w-]+\.)*(pocketcomics|webtoons)\.com(\/|$)/i;
 function whereToRead(s) {
   const L = (s.links || []).filter(l => !GONE.test(l.u)), uniq = list => { const seen = new Set(); return list.filter(l => !seen.has(l.n) && seen.add(l.n)); };
-  const first = n => n === 'Official site' ? 99 : ['MANGA Plus', 'WEBTOON', 'K MANGA', 'VIZ'].indexOf(n) + 1 || 9;
+  const first = n => n === 'Official site' ? 99 : ['MANGA Plus', 'K MANGA', 'VIZ'].indexOf(n) + 1 || 9;
   const deep = l => /\/chapters\//.test(l.u) ? 0 : 1;
   const online = l => l.k === 'webplatform' || /viz\.com\/shonenjump\/chapters/.test(l.u);
   const en = uniq(L.filter(l => online(l) && l.l === 'en').sort((a, b) => first(a.n) - first(b.n) || deep(a) - deep(b)));
@@ -717,7 +718,7 @@ function customSearchUrl(site, title) {
 }
 
 /* These official sites let their pages open inside another page, so their chapters can be read right here.
-   Most others (WEBTOON, VIZ, K MANGA...) refuse, so those open in their own window. */
+   Most others (VIZ, K MANGA...) refuse, so those open in their own window. */
 const INSIDE = /(^|\.)(mangaplus\.shueisha\.co\.jp|manta\.net|tapas\.io|omoi\.com|azuki\.co|lezhinus\.com)$/;
 const inside = (u, e) => { try { return INSIDE.test(new URL(u).hostname) || !!(e?.inApp && e.link === u); } catch { return false; } };
 const readBtn = (e, r, cls = '') => inside(r.u, e)
@@ -1157,8 +1158,8 @@ const screens = {
     return `<h1>Settings</h1>
     <div id="siteprefs"></div>
     <h3 class="sec">Reader</h3><p class="lede" style="padding-bottom:8px">How new files and chapters open by default.</p>
-    <div class="seg" role="group" aria-label="Default reading mode">${[['scroll', 'Webtoon'], ['rtl', 'Manga'], ['ltr', 'Comic']].map(([k, n]) => `<button data-act="defrmode" data-k="${k}" aria-pressed="${rmode === k}">${n}</button>`).join('')}</div>
-    <p class="sub" style="margin-top:6px">${({ scroll: 'Scroll down through pages, like a webtoon.', rtl: 'Pages right to left, like a Japanese manga.', ltr: 'Pages left to right, like a Western comic.' })[rmode]}</p>
+    <div class="seg" role="group" aria-label="Default reading mode">${[['scroll', 'Vertical'], ['rtl', 'Manga'], ['ltr', 'Comic']].map(([k, n]) => `<button data-act="defrmode" data-k="${k}" aria-pressed="${rmode === k}">${n}</button>`).join('')}</div>
+    <p class="sub" style="margin-top:6px">${({ scroll: 'Scroll down through pages vertically.', rtl: 'Pages right to left, like a Japanese manga.', ltr: 'Pages left to right, like a Western comic.' })[rmode]}</p>
     <label class="opt" style="margin-top:10px"><span>Keep screen on while reading</span><input type="checkbox" data-change="screenon"${S.screenon !== false ? ' checked' : ''}></label>
     <label class="opt"><span>Show page number</span><input type="checkbox" data-change="pageno"${S.pageno !== false ? ' checked' : ''}></label>
     <h3 class="sec">Appearance</h3><div class="seg" role="group" aria-label="Look">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button data-act="mode" data-k="${k}" aria-pressed="${S.mode === k}">${n}</button>`).join('')}</div>
@@ -2205,7 +2206,7 @@ function drawPages() {
       ${nextFree ? `<button class="btn solid" data-act="nextfree">Next: ${esc(nextFree.t)}</button>` : ''}
       ${b.f.free == null ? `<form class="stack" data-form="tie" style="width:min(330px,84vw)"><label class="field"><span class="vh">Series</span><select name="s"><option value="">Link to a series on my list</option>${entries().sort((a, b) => a.t.localeCompare(b.t)).map(x => `<option value="${x.id}"${x.id === b.f.series ? ' selected' : ''}>${esc(x.t)}</option>`).join('')}</select></label><div class="line"><label class="field"><span class="vh">Chapter</span><input name="c" type="number" step="any" min="0" inputmode="decimal" placeholder="Chapter" value="${b.f.ch ?? ''}"></label><button class="btn">Link</button></div></form>` : ''}
       <button class="btn" data-act="closepages">Close</button></div></div>
-    <div class="bars bot"><input id="seek" type="range" min="1" max="${b.total}" value="${b.at + 1}" aria-label="Page" ${b.mode === 'rtl' ? 'style="direction:rtl"' : ''}><div class="line"><span id="pno"${db.set.pageno === false ? ' hidden' : ''}></span><div class="seg" role="group" aria-label="Reading direction">${[['scroll', 'Webtoon', 'scroll down'], ['rtl', 'Manga', 'pages, right to left'], ['ltr', 'Comic', 'pages, left to right']].map(([k, n, how]) => `<button data-act="rmode" data-k="${k}" aria-pressed="${b.mode === k}" aria-label="${n}: ${how}">${n}</button>`).join('')}</div></div></div>`;
+    <div class="bars bot"><input id="seek" type="range" min="1" max="${b.total}" value="${b.at + 1}" aria-label="Page" ${b.mode === 'rtl' ? 'style="direction:rtl"' : ''}><div class="line"><span id="pno"${db.set.pageno === false ? ' hidden' : ''}></span><div class="seg" role="group" aria-label="Reading direction">${[['scroll', 'Vertical', 'scroll down'], ['rtl', 'Manga', 'pages, right to left'], ['ltr', 'Comic', 'pages, left to right']].map(([k, n, how]) => `<button data-act="rmode" data-k="${k}" aria-pressed="${b.mode === k}" aria-label="${n}: ${how}">${n}</button>`).join('')}</div></div></div>`;
   const flow = $('#flow'), figs = $$('figure', flow);
   const fill = async i => {
     const fig = figs[i]; if (!fig || fig.busy || $('img', fig)) return; fig.busy = true;
