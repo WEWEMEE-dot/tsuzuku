@@ -459,7 +459,7 @@ const LISTS = { reading: 'Reading', plan: 'Plan to read', hold: 'On hold', done:
 const KINDS = { manga: 'Manga', manhwa: 'Manhwa', manhua: 'Manhua', oel: 'Comic', other: 'Comic', novel: 'Novel' };
 const STATES = { releasing: 'Ongoing', completed: 'Complete', hiatus: 'On hiatus', cancelled: 'Cancelled', upcoming: 'Not out yet', unknown: 'Unknown' };
 const KEY = 'tsuzuku.v1';
-const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, adult: false, kind: 'all', view: 'grid', sort: 'unread', tip: false, bg: 'default', customSites: [] }, at: { check: 0 } });
+const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, adult: false, kind: 'all', view: 'grid', sort: 'unread', tip: false, bg: 'default' }, at: { check: 0 } });
 
 /* A damaged or hand-edited file must not trip the rest of the app. */
 function tidy(d) {
@@ -1464,9 +1464,6 @@ function openSettings() {
     ${heatmapHtml()}
     <h3 class="sec">Calendar</h3><div id="calbox">${calendarHtml(0)}</div>
     ${st.top.length ? `<h3 class="sec">Most read since you started</h3>${toc(st.top)}` : ''}${st.genres.length ? `<h3 class="sec">What you read</h3>${toc(st.genres)}` : ''}` : ''}
-    <h3 class="sec">My sites</h3><div id="siteprefs"><p class="lede" style="padding-bottom:8px">Add any site you read on. It shows up on the Updates screen for quick access.</p>
-    ${(db.set.customSites || []).length ? `<ul class="toc plain">${(db.set.customSites || []).map((s, i) => `<li><div class="lead"><h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></h3><i></i><button class="btn bare" data-act="csiterm" data-i="${i}">Remove</button></div></li>`).join('')}</ul>` : ''}
-    <form class="line" data-form="csite" style="margin-top:8px"><label class="field" style="flex:1"><span class="vh">Site name</span><input name="n" type="text" placeholder="Site name" autocomplete="off"></label><label class="field" style="flex:2"><span class="vh">Site URL</span><input name="u" type="text" inputmode="url" placeholder="https://example.com" autocomplete="off"></label><button class="btn">Add</button></form></div>
     <h3 class="sec">Bring your list</h3><div id="imp">${importHtml()}</div>
     <h3 class="sec">Same list on every device</h3><div id="cloud">${cloudHtml()}</div>
     <h3 class="sec">Alerts</h3><div id="alerts">${alertsHtml()}</div>
@@ -2220,7 +2217,6 @@ const act = {
   rr: b => { const id = +b.dataset.id, e = mine(id); if (!e) return; e.rr = Math.max(0, +b.dataset.n || 0); save(); paintTrack(id); },
   calmo: b => { const box = $('#calbox'); if (box) box.innerHTML = calendarHtml(+b.dataset.n); },
   settings: b => { state.jump = b.dataset.jump || ''; go('settings'); },
-  csiterm: b => { const i = +b.dataset.i; if (db.set.customSites && db.set.customSites[i]) { db.set.customSites.splice(i, 1); save(); go('settings'); toast('Site removed'); } },
   quick: b => { const s = known.get(+b.dataset.id); if (!s) return; addSeries(s, 'plan'); repaint(s.id); toast(`Saved ${s.t} to Plan to read`, ['Undo', () => { delete db.lib[s.id]; save(); repaint(s.id); }]); },
   start: b => { const s = known.get(+b.dataset.id); addSeries(s, 'reading'); state.dirty = true; paintTrack(s.id, s); paintLinks(s.id, s); paintAbout(s.id, s); paintNav(); $('#ch')?.select(); },
   plan: b => { const s = known.get(+b.dataset.id); addSeries(s, 'plan'); state.dirty = true; paintTrack(s.id, s); paintLinks(s.id, s); paintAbout(s.id, s); toast('Saved to Plan to read'); },
@@ -2292,7 +2288,6 @@ document.addEventListener('submit', ev => {
   if (f.dataset.form === 'anilist') { importAniList(f.elements.u.value); document.activeElement?.blur(); }
   if (f.dataset.form === 'link') { let u = f.elements.u.value.trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; const e = mine(+f.dataset.id); try { if (u) new URL(u); e.link = u; save(); state.dirty = true; paintLinks(e.id, known.get(e.id)); paintTrack(e.id); toast(u ? 'Your Read button opens that link now' : 'Link removed'); } catch { toast("That doesn't look like a web address."); } }
   if (f.dataset.form === 'tie') { const id = +f.elements.s.value, c = parseFloat(f.elements.c.value); if (!id || !Number.isFinite(c)) return toast('Pick a series and type the chapter.'); Object.assign(book.f, { series: id, ch: c }); keepPlace(); const at = book.at; drawPages(); book.at = at; setTimeout(() => $('.fin').scrollIntoView({ behavior: 'instant', inline: 'center' }), 60); toast('Linked'); }
-  if (f.dataset.form === 'csite') { let n = f.elements.n.value.trim(), u = f.elements.u.value.trim(); if (!n || !u) return toast('Give the site a name and address.'); if (!/^https?:\/\//i.test(u)) u = 'https://' + u; try { new URL(u); } catch { return toast("That doesn't look like a web address."); } if (!db.set.customSites) db.set.customSites = []; db.set.customSites.push({ name: n, url: u }); save(); f.reset(); go('settings'); toast('Site added'); }
 });
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape' && (book || win || sheetOn())) { ev.preventDefault(); return win ? leaveWin() : closeTop(); }
