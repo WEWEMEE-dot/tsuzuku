@@ -406,7 +406,7 @@ const LISTS = { reading: 'Reading', plan: 'Plan to read', hold: 'On hold', done:
 const KINDS = { manga: 'Manga', manhwa: 'Manhwa', manhua: 'Manhua', oel: 'Comic', other: 'Comic', novel: 'Novel' };
 const STATES = { releasing: 'Ongoing', completed: 'Complete', hiatus: 'On hiatus', cancelled: 'Cancelled', upcoming: 'Not out yet', unknown: 'Unknown' };
 const KEY = 'tsuzuku.v1';
-const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, kind: 'all', view: 'grid', sort: 'unread', tip: false }, at: { check: 0 } });
+const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, adult: false, kind: 'all', view: 'grid', sort: 'unread', tip: false }, at: { check: 0 } });
 
 /* A damaged or hand-edited file must not trip the rest of the app. */
 function tidy(d) {
@@ -831,7 +831,8 @@ async function loadCharts() {
   charts.busy = true; charts.err = null;
   try {
     const day = n => +dayBack(n).replace(/-/g, ''), out = `status_not:NOT_YET_RELEASED,startDate_lesser:${day(-1)}`, kr = 'countryOfOrigin:"KR"';
-    const page = (k, how) => `${k}:Page(perPage:24){media(type:MANGA,isAdult:false,format_not:NOVEL,${how}){id popularity countryOfOrigin genres startDate{year month day} title{english romaji} coverImage{large}}}`;
+    const adult = db.set.adult ? '' : 'isAdult:false,';
+    const page = (k, how) => `${k}:Page(perPage:24){media(type:MANGA,${adult}format_not:NOVEL,${how}){id popularity countryOfOrigin genres startDate{year month day} title{english romaji} coverImage{large}}}`;
     const data = await al('{' + [
       ...[['m1', 30], ['m3', 91], ['m6', 183]].map(([k, n]) => page(k, `${out},startDate_greater:${day(n)},sort:POPULARITY_DESC`)),
       page('fresh', `${kr},${out},startDate_greater:${day(365)},sort:TRENDING_DESC`),
@@ -855,7 +856,7 @@ function listUrl(o, page, limit = 30) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) for (const x of [].concat(v)) if (x !== '' && x != null) p.append(k, x);
   for (const t of kindTypes()) p.append('type', t);
-  for (const r of db.set.safe ? ['safe'] : ['safe', 'suggestive']) p.append('content_rating', r);
+  for (const r of db.set.adult ? ['safe', 'suggestive', 'erotica', 'pornographic'] : db.set.safe ? ['safe'] : ['safe', 'suggestive']) p.append('content_rating', r);
   p.append('limit', limit); p.append('page', page);
   return '/v2/series/search?' + p;
 }
@@ -975,10 +976,10 @@ const screens = {
       if (chartsOld() && !charts.busy && !charts.err) showCharts();
     } else if (t === 'started') {
       const o = state.newSort === 'followed' ? { sort_by: 'popularity_asc', published_start_date_lower: dayBack(90) } : { sort_by: 'published_start_date_desc' };
-      const f = feed(`new|${state.newSort}|${db.set.kind}|${db.set.safe}|${isoDay()}`, p => listUrl({ ...o, published_start_date_upper: isoDay() }, p));
+      const f = feed(`new|${state.newSort}|${db.set.kind}|${db.set.safe}|${db.set.adult}|${isoDay()}`, p => listUrl({ ...o, published_start_date_upper: isoDay() }, p));
       body = `<div class="line">${kindPick()}<label class="field"><span class="vh">Order</span><select data-change="newsort">${[['followed', 'Most followed'], ['newest', 'Newest first']].map(([k, n]) => `<option value="${k}"${state.newSort === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div></div>${feedBox(f, bigCard, 'big')}`;
     } else if (t === 'soon') {
-      const f = feed(`soon|${db.set.kind}|${db.set.safe}`, p => listUrl({ sort_by: 'popularity_asc', status: 'upcoming' }, p, 60));
+      const f = feed(`soon|${db.set.kind}|${db.set.safe}|${db.set.adult}`, p => listUrl({ sort_by: 'popularity_asc', status: 'upcoming' }, p, 60));
       body = `<div class="line">${kindPick()}</div></div><div id="soon">${soonHtml(f)}</div>`;
       if (!f.page && !f.busy) pull(f).then(() => { const b = $('#soon'); if (b) b.innerHTML = soonHtml(f); });
     } else {
@@ -1021,7 +1022,7 @@ const screens = {
 /* The part of a screen that depends on what's typed or picked above it. */
 function results() {
   if (state.tab === 'updates') {
-    const q = (state.wq || '').trim(), more = `${db.set.kind}|${db.set.safe}`;
+    const q = (state.wq || '').trim(), more = `${db.set.kind}|${db.set.safe}|${db.set.adult}`;
     const card = s => `<button class="pick" data-act="pick" data-id="${s.id}" aria-pressed="${state.picks.has(s.id)}">${cov(s, '(min-width:760px) 150px, 31vw')}<span class="tick">${ico('check')}</span><span class="two card-t" style="font-weight:700;font-size:14px;line-height:1.25;margin-top:8px">${esc(s.t)}</span></button>`;
     return q ? feedBox(feed(`wq|${q}|${more}`, p => listUrl({ q }, p)), card, '', 'Nothing by that name. Try fewer words.')
       : feedBox(feed(`pop|${more}`, p => listUrl({ sort_by: 'popularity_asc', status: 'releasing' }, p, 36)), card);
@@ -1029,7 +1030,7 @@ function results() {
   if (state.tab === 'browse') {
     const q = state.q.trim(), F = state.filt, o = q ? { q } : { sort_by: F.sort };
     if (F.st) o.status = F.st; if (F.from) o.published_start_date_lower = F.from; if (F.tags.length) o.tag = F.tags;
-    return feedBox(feed(`find|${JSON.stringify(o)}|${db.set.kind}|${db.set.safe}`, p => listUrl(o, p)), smallCard, '', q ? `Nothing called “${q}”. Try the Japanese or Korean title, or fewer words.` : 'Nothing matches all of those. Remove a filter.');
+    return feedBox(feed(`find|${JSON.stringify(o)}|${db.set.kind}|${db.set.safe}|${db.set.adult}`, p => listUrl(o, p)), smallCard, '', q ? `Nothing called “${q}”. Try the Japanese or Korean title, or fewer words.` : 'Nothing matches all of those. Remove a filter.');
   }
   const S = state.shelf, find = squash(state.find);
   const by = { unread: (a, b) => left(b) > 0 && left(a) > 0 ? left(a) - left(b) || a.t.localeCompare(b.t) : (left(b) > 0) - (left(a) > 0) || a.t.localeCompare(b.t), read: (a, b) => (b.read || 0) - (a.read || 0), title: (a, b) => a.t.localeCompare(b.t), added: (a, b) => b.added - a.added, score: (a, b) => b.score - a.score || a.t.localeCompare(b.t) }[db.set.sort];
@@ -1279,7 +1280,7 @@ async function loadMore(id, s) {
   try {
     const rel = (s.rel || []).filter(r => !['character', 'other'].includes(r.k)).slice(0, 12);
     if (rel.length) await show('Same world', ((await mb('/v2/series/batch?' + rel.map(r => 'id=' + r.id).join('&'))).data || []).map(norm).filter(x => x && x.type !== 'novel'));
-    const cr = (db.set.safe ? ['safe'] : ['safe', 'suggestive']).map(r => '&content_rating=' + r).join('');
+    const cr = (db.set.adult ? ['safe', 'suggestive', 'erotica', 'pornographic'] : db.set.safe ? ['safe'] : ['safe', 'suggestive']).map(r => '&content_rating=' + r).join('');
     let more = (await mb(`/v2/series/${id}/readers-also-like?limit=12${cr}`)).data || [];
     if (more.length < 4) more = more.concat((await mb(`/v2/series/${id}/similar?limit=12${cr}`)).data || []);
     const seen = new Set([id]); await show('Readers also like', more.map(m => norm(m.series || m)).filter(x => x && x.type !== 'novel' && !seen.has(x.id) && seen.add(x.id)).slice(0, 12));
@@ -1327,6 +1328,7 @@ function openSettings() {
   sheet('Settings', `<div class="seg" role="group" aria-label="Look">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button data-act="mode" data-k="${k}" aria-pressed="${S.mode === k}">${n}</button>`).join('')}</div>
     ${installer && !standalone() ? '<div class="acts" style="margin-top:14px"><button class="btn solid" data-act="install">Install as an app</button></div>' : ''}
     <label class="opt" style="margin-top:8px"><span>Hide suggestive series</span><input type="checkbox" data-change="safe"${S.safe ? ' checked' : ''}></label>
+    <label class="opt"><span>Show 18+ titles</span><input type="checkbox" data-change="adult"${S.adult ? ' checked' : ''}></label>
     ${entries().length ? `<h3 class="sec">Your reading</h3><div class="stats"><div><strong>${st.week}</strong><span>chapters this week</span></div><div><strong>${st.month}</strong><span>in the last 30 days</span></div><div><strong>${st.streak}</strong><span>${st.streak === 1 ? 'day' : 'days'} in a row</span></div><div><strong>${st.total.toLocaleString('en-US')}</strong><span>chapters in all</span></div></div>
     ${st.top.length ? `<h3 class="sec">Most read since you started</h3>${toc(st.top)}` : ''}${st.genres.length ? `<h3 class="sec">What you read</h3>${toc(st.genres)}` : ''}` : ''}
     <h3 class="sec">Bring your list</h3><div id="imp">${importHtml()}</div>
@@ -1992,6 +1994,7 @@ const change = {
   inapp: el => { const e = mine(+el.dataset.id); e.inApp = el.checked; save(); paintLinks(e.id, known.get(e.id)); paintTrack(e.id); state.dirty = true; },
   kind: el => { db.set.kind = el.value; save(); render(); }, newsort: el => { state.newSort = el.value; render(); },
   note: el => { mine(+el.dataset.id).note = el.value; save(); }, sort: el => { db.set.sort = el.value; save(); render(); }, safe: el => { db.set.safe = el.checked; save(); state.dirty = true; },
+  adult: el => { db.set.adult = el.checked; save(); cacheRm('charts'); charts.v = null; charts.at = 0; state.dirty = true; loadCharts(); },
   fsort: el => { state.filt.sort = el.value; state.dirty = true; }, fst: el => { state.filt.st = el.value; state.dirty = true; }, ffrom: el => { state.filt.from = el.value; state.dirty = true; }
 };
 document.addEventListener('change', ev => { const t = ev.target; if (t.dataset.change) change[t.dataset.change]?.(t); else if (t.dataset.file && t.files[0]) { importFile(t.files[0]); t.value = ''; } else if (t.id === 'files') { addFiles(t.files); t.value = ''; } });
