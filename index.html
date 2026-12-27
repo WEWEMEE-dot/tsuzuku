@@ -279,6 +279,27 @@ li:nth-child(-n+3)>.rank{background:var(--spot);color:var(--onspot)}
 .recent-hist{margin-top:6px}
 .recent-hist li{grid-template-columns:46px minmax(0,1fr)}
 .recent-hist .sub{margin-top:2px;font-size:14px;color:var(--soft)}
+.reread{display:flex;align-items:center;gap:8px;margin-top:10px}
+.reread span{color:var(--soft);font-size:14px}
+.reread .step{display:flex;align-items:center;gap:0}
+.reread .step button{width:32px;height:32px;display:grid;place-items:center;border-radius:4px;background:var(--line)}
+.reread .step strong{min-width:28px;text-align:center;font-size:18px}
+.cal-view{overflow-x:auto;padding:4px 0 12px}
+.cal-view table{border-spacing:2px;border-collapse:separate;width:100%}
+.cal-view th{font-size:11px;font-weight:500;color:var(--soft);padding:0 0 4px}
+.cal-view td{height:36px;border-radius:4px;text-align:center;font-size:12px;color:var(--soft);position:relative}
+.cal-view td.today{outline:2px solid var(--spot);outline-offset:-2px}
+.cal-view td[data-n]{color:var(--ink);font-weight:600}
+.cal-view td[data-n="1"]{background:color-mix(in srgb,var(--spot) 30%,var(--stock))}
+.cal-view td[data-n="2"]{background:color-mix(in srgb,var(--spot) 55%,var(--stock))}
+.cal-view td[data-n="3"]{background:var(--spot);color:var(--onspot)}
+.cal-view .cal-nav{display:flex;justify-content:space-between;align-items:center;padding:4px 0 8px}
+.cal-view .cal-nav h3{margin:0;font-size:16px}
+.cal-view .cal-nav button{width:36px;height:36px;display:grid;place-items:center;border-radius:4px;background:var(--line)}
+.sites-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:10px;padding:8px 0}
+.sites-grid a,.sites-grid button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px;border-radius:10px;background:var(--sheet);text-decoration:none;color:var(--ink);font-size:12px;text-align:center;min-height:72px;word-break:break-word}
+.sites-grid .site-icon{width:36px;height:36px;border-radius:8px;background:var(--spot);color:var(--onspot);display:grid;place-items:center;font-size:16px;font-weight:700}
+.sites-grid .add-site{border:2px dashed var(--line);background:none}
 
 /* ---------- toast ---------- */
 #toast{position:fixed;z-index:60;left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom));display:flex;justify-content:center;pointer-events:none}
@@ -438,7 +459,7 @@ const LISTS = { reading: 'Reading', plan: 'Plan to read', hold: 'On hold', done:
 const KINDS = { manga: 'Manga', manhwa: 'Manhwa', manhua: 'Manhua', oel: 'Comic', other: 'Comic', novel: 'Novel' };
 const STATES = { releasing: 'Ongoing', completed: 'Complete', hiatus: 'On hiatus', cancelled: 'Cancelled', upcoming: 'Not out yet', unknown: 'Unknown' };
 const KEY = 'tsuzuku.v1';
-const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, adult: false, kind: 'all', view: 'grid', sort: 'unread', tip: false, bg: 'default' }, at: { check: 0 } });
+const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, adult: false, kind: 'all', view: 'grid', sort: 'unread', tip: false, bg: 'default', customSites: [] }, at: { check: 0 } });
 
 /* A damaged or hand-edited file must not trip the rest of the app. */
 function tidy(d) {
@@ -457,7 +478,7 @@ function load() {
 let db = load();
 /* What you decide about a series, as opposed to what the app looks up. A change here gets a time stamp,
    so two devices can tell which of them has the newer word. */
-const MINE = ['list', 'ch', 'score', 'note', 'link', 'inApp', 'lag'];
+const MINE = ['list', 'ch', 'score', 'note', 'link', 'inApp', 'lag', 'rr'];
 function stamp() {
   let changed = false;
   for (const e of Object.values(db.lib)) { const parts = MINE.map(k => e[k] || 0); if (e.fav) parts.push('fav'); const sig = JSON.stringify(parts); if (e.sig !== sig) { e.sig = sig; e.mod = Date.now(); changed = true; } }
@@ -997,7 +1018,8 @@ const screens = {
       ${all ? `<div id="everyone">${everyoneHtml()}</div>` : `
       ${due.length ? `<ul class="rows">${due.map(row).join('')}</ul>` : reading.length ? `<p class="lede">New chapters for the ${count(reading.length, 'series', 'series')} you're reading will show up here.</p>` : `<div class="note"><h3>Start something</h3><p>Open a series from your plan-to-read list, or find one in Browse, and tap Start reading.</p><a class="btn solid" href="#library" data-act="tab" data-k="library">Open my library</a></div>`}
       ${clear.length ? `<h2 class="sec">Caught up</h2><ul class="toc" id="clear">${clearHtml()}</ul>` : ''}
-      ${recentHistHtml()}`}
+      ${recentHistHtml()}
+      ${(db.set.customSites || []).length ? `<h2 class="sec">My sites</h2>${sitesGridHtml()}` : ''}`}
       ${installTip()}`;
   },
 
@@ -1284,7 +1306,8 @@ function paintTrack(id, s = known.get(id)) {
     ${n ? `<div>${ticks(e)}<div class="acts">${r ? readBtn(e, r, 'spot') : ''}<button class="btn" data-act="to" data-id="${id}" data-n="${newest(e)}">Mark all ${n} read</button></div></div>` : ''}
     ${from ? `<p class="sub" style="margin:0">${e.lag ? `Chapter ${e.latest}` : 'Newest chapter'} ${from}.${e.gap && nextUp(e) ? ` New ones come ${paceWord(e.gap)}. ${nextUp(e).say}.` : ''}</p>` : ''}
     ${e.src === 'readers' || e.lag ? `<label class="lag"><span>If your site is behind, by how many chapters?</span><span class="field"><input type="number" inputmode="numeric" min="0" max="99" value="${e.lag || 0}" data-change="lag" data-id="${id}"></span></label>` : ''}
-    ${am && +am[1] > e.ch ? `<div class="line" style="justify-content:space-between"><p class="sub" style="margin:0">The anime reaches chapter ${am[1]}.</p><button class="btn bare" data-act="to" data-id="${id}" data-n="${am[1]}">Start after it</button></div>` : ''}</div>`;
+    ${am && +am[1] > e.ch ? `<div class="line" style="justify-content:space-between"><p class="sub" style="margin:0">The anime reaches chapter ${am[1]}.</p><button class="btn bare" data-act="to" data-id="${id}" data-n="${am[1]}">Start after it</button></div>` : ''}
+    <div class="reread"><span>Rereads</span><div class="step"><button data-act="rr" data-id="${id}" data-n="${Math.max(0, (e.rr || 0) - 1)}" aria-label="Decrease rereads">${ico('minus')}</button><strong>${e.rr || 0}</strong><button data-act="rr" data-id="${id}" data-n="${(e.rr || 0) + 1}" aria-label="Increase rereads">${ico('plus')}</button></div></div></div>`;
 }
 
 function paintLinks(id, s) {
@@ -1398,6 +1421,37 @@ function recentHistHtml() {
   }).join('')}</ul>`;
 }
 
+function calendarHtml(offset = 0) {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth() + offset;
+  const d = new Date(y, m, 1), month = d.getMonth(), year = d.getFullYear();
+  const name = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const first = d.getDay(), days = new Date(year, month + 1, 0).getDate();
+  const today = isoDay();
+  const pad = n => String(n).padStart(2, '0');
+  const rows = [];
+  let row = Array(first).fill('');
+  for (let i = 1; i <= days; i++) {
+    const key = `${year}-${pad(month + 1)}-${pad(i)}`, log = db.log[key];
+    const n = log ? Object.values(log).reduce((a, b) => a + b, 0) : 0;
+    const lvl = n >= 5 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0;
+    const isToday = key === today;
+    row.push({ day: i, n, lvl, isToday, key });
+    if (row.length === 7) { rows.push(row); row = []; }
+  }
+  if (row.length) { while (row.length < 7) row.push(''); rows.push(row); }
+  return `<div class="cal-view" data-offset="${offset}"><div class="cal-nav"><button data-act="calmo" data-n="${offset - 1}" aria-label="Previous month">${ico('minus')}</button><h3>${name}</h3><button data-act="calmo" data-n="${offset + 1}" aria-label="Next month"${offset >= 0 ? ' disabled' : ''}>${ico('plus')}</button></div>
+    <table><thead><tr>${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<th>${d}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => c === '' ? '<td></td>' : `<td${c.lvl ? ` data-n="${c.lvl}"` : ''}${c.isToday ? ' class="today"' : ''} title="${c.key}: ${c.n} ch">${c.day}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+function sitesGridHtml() {
+  const cs = db.set.customSites || [];
+  if (!cs.length) return `<div class="sites-grid"><button class="add-site" data-act="settings" data-jump="siteprefs" aria-label="Add a site"><span class="site-icon" style="background:var(--line);color:var(--soft)">+</span>Add a site</button></div>`;
+  return `<div class="sites-grid">${cs.map(s => {
+    const letter = (s.name || '?')[0].toUpperCase();
+    return `<a href="${esc(s.url)}" target="_blank" rel="noopener"><span class="site-icon">${letter}</span>${esc(s.name)}</a>`;
+  }).join('')}<button class="add-site" data-act="settings" data-jump="siteprefs" aria-label="Add more sites"><span class="site-icon" style="background:var(--line);color:var(--soft)">+</span>Add</button></div>`;
+}
+
 function openSettings() {
   const st = readingStats(), S = db.set, toc = list => `<ul class="toc plain">${list.map(([n, v]) => `<li><div class="lead"><h3>${esc(n)}</h3><i></i><strong>${v}</strong></div></li>`).join('')}</ul>`;
   sheet('Settings', `<div class="seg" role="group" aria-label="Look">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button data-act="mode" data-k="${k}" aria-pressed="${S.mode === k}">${n}</button>`).join('')}</div>
@@ -1408,7 +1462,11 @@ function openSettings() {
     <label class="opt"><span>Show 18+ titles</span><input type="checkbox" data-change="adult"${S.adult ? ' checked' : ''}></label>
     ${entries().length ? `<h3 class="sec">Your reading</h3><div class="stats"><div><strong>${st.week}</strong><span>chapters this week</span></div><div><strong>${st.month}</strong><span>in the last 30 days</span></div><div><strong>${st.streak}</strong><span>${st.streak === 1 ? 'day' : 'days'} in a row</span></div><div><strong>${st.total.toLocaleString('en-US')}</strong><span>chapters in all</span></div></div>
     ${heatmapHtml()}
+    <h3 class="sec">Calendar</h3><div id="calbox">${calendarHtml(0)}</div>
     ${st.top.length ? `<h3 class="sec">Most read since you started</h3>${toc(st.top)}` : ''}${st.genres.length ? `<h3 class="sec">What you read</h3>${toc(st.genres)}` : ''}` : ''}
+    <h3 class="sec">My sites</h3><div id="siteprefs"><p class="lede" style="padding-bottom:8px">Add any site you read on. It shows up on the Updates screen for quick access.</p>
+    ${(db.set.customSites || []).length ? `<ul class="toc plain">${(db.set.customSites || []).map((s, i) => `<li><div class="lead"><h3><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></h3><i></i><button class="btn bare" data-act="csiterm" data-i="${i}">Remove</button></div></li>`).join('')}</ul>` : ''}
+    <form class="line" data-form="csite" style="margin-top:8px"><label class="field" style="flex:1"><span class="vh">Site name</span><input name="n" type="text" placeholder="Site name" autocomplete="off"></label><label class="field" style="flex:2"><span class="vh">Site URL</span><input name="u" type="text" inputmode="url" placeholder="https://example.com" autocomplete="off"></label><button class="btn">Add</button></form></div>
     <h3 class="sec">Bring your list</h3><div id="imp">${importHtml()}</div>
     <h3 class="sec">Same list on every device</h3><div id="cloud">${cloudHtml()}</div>
     <h3 class="sec">Alerts</h3><div id="alerts">${alertsHtml()}</div>
@@ -2159,6 +2217,10 @@ const act = {
   kind: b => { db.set.kind = b.dataset.k; save(); render(); }, newtab: b => { state.newTab = b.dataset.k; render(); }, shelf: b => { state.shelf = b.dataset.k; render(); },
   retry: b => { const f = [...feeds.values()].find(f => f.id === b.dataset.f); if (f) { f.err = null; pull(f); } },
   to: b => { const id = +b.dataset.id; setChapter(id, +b.dataset.n); repaint(id); },
+  rr: b => { const id = +b.dataset.id, e = mine(id); if (!e) return; e.rr = Math.max(0, +b.dataset.n || 0); save(); paintTrack(id); },
+  calmo: b => { const box = $('#calbox'); if (box) box.innerHTML = calendarHtml(+b.dataset.n); },
+  settings: b => { state.jump = b.dataset.jump || ''; go('settings'); },
+  csiterm: b => { const i = +b.dataset.i; if (db.set.customSites && db.set.customSites[i]) { db.set.customSites.splice(i, 1); save(); go('settings'); toast('Site removed'); } },
   quick: b => { const s = known.get(+b.dataset.id); if (!s) return; addSeries(s, 'plan'); repaint(s.id); toast(`Saved ${s.t} to Plan to read`, ['Undo', () => { delete db.lib[s.id]; save(); repaint(s.id); }]); },
   start: b => { const s = known.get(+b.dataset.id); addSeries(s, 'reading'); state.dirty = true; paintTrack(s.id, s); paintLinks(s.id, s); paintAbout(s.id, s); paintNav(); $('#ch')?.select(); },
   plan: b => { const s = known.get(+b.dataset.id); addSeries(s, 'plan'); state.dirty = true; paintTrack(s.id, s); paintLinks(s.id, s); paintAbout(s.id, s); toast('Saved to Plan to read'); },
@@ -2230,6 +2292,7 @@ document.addEventListener('submit', ev => {
   if (f.dataset.form === 'anilist') { importAniList(f.elements.u.value); document.activeElement?.blur(); }
   if (f.dataset.form === 'link') { let u = f.elements.u.value.trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; const e = mine(+f.dataset.id); try { if (u) new URL(u); e.link = u; save(); state.dirty = true; paintLinks(e.id, known.get(e.id)); paintTrack(e.id); toast(u ? 'Your Read button opens that link now' : 'Link removed'); } catch { toast("That doesn't look like a web address."); } }
   if (f.dataset.form === 'tie') { const id = +f.elements.s.value, c = parseFloat(f.elements.c.value); if (!id || !Number.isFinite(c)) return toast('Pick a series and type the chapter.'); Object.assign(book.f, { series: id, ch: c }); keepPlace(); const at = book.at; drawPages(); book.at = at; setTimeout(() => $('.fin').scrollIntoView({ behavior: 'instant', inline: 'center' }), 60); toast('Linked'); }
+  if (f.dataset.form === 'csite') { let n = f.elements.n.value.trim(), u = f.elements.u.value.trim(); if (!n || !u) return toast('Give the site a name and address.'); if (!/^https?:\/\//i.test(u)) u = 'https://' + u; try { new URL(u); } catch { return toast("That doesn't look like a web address."); } if (!db.set.customSites) db.set.customSites = []; db.set.customSites.push({ name: n, url: u }); save(); f.reset(); go('settings'); toast('Site added'); }
 });
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape' && (book || win || sheetOn())) { ev.preventDefault(); return win ? leaveWin() : closeTop(); }
