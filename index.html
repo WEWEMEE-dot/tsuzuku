@@ -1149,13 +1149,25 @@ const screens = {
     const st = readingStats(), S = db.set, toc = list => `<ul class="toc plain">${list.map(([n, v]) => `<li><div class="lead"><h3>${esc(n)}</h3><i></i><strong>${v}</strong></div></li>`).join('')}</ul>`;
     setTimeout(paintSitePrefs, 0);
     if (state.jump) setTimeout(() => { const jt = $('#' + state.jump); (jt?.previousElementSibling || jt)?.scrollIntoView(); state.jump = ''; }, 0);
-    return `<h1>Settings</h1><div class="seg" role="group" aria-label="Look">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button data-act="mode" data-k="${k}" aria-pressed="${S.mode === k}">${n}</button>`).join('')}</div>
+    const rmode = S.rmode || 'rtl';
+    return `<h1>Settings</h1>
+    <div id="siteprefs"></div>
+    <h3 class="sec">Reader</h3><p class="lede" style="padding-bottom:8px">How new files and chapters open by default.</p>
+    <div class="seg" role="group" aria-label="Default reading mode">${[['scroll', 'Webtoon'], ['rtl', 'Manga'], ['ltr', 'Comic']].map(([k, n]) => `<button data-act="defrmode" data-k="${k}" aria-pressed="${rmode === k}">${n}</button>`).join('')}</div>
+    <p class="sub" style="margin-top:6px">${({ scroll: 'Scroll down through pages, like a webtoon.', rtl: 'Pages right to left, like a Japanese manga.', ltr: 'Pages left to right, like a Western comic.' })[rmode]}</p>
+    <label class="opt" style="margin-top:10px"><span>Keep screen on while reading</span><input type="checkbox" data-change="screenon"${S.screenon !== false ? ' checked' : ''}></label>
+    <label class="opt"><span>Show page number</span><input type="checkbox" data-change="pageno"${S.pageno !== false ? ' checked' : ''}></label>
+    <h3 class="sec">Appearance</h3><div class="seg" role="group" aria-label="Look">${[['auto', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button data-act="mode" data-k="${k}" aria-pressed="${S.mode === k}">${n}</button>`).join('')}</div>
     <h3 class="sec">Background</h3><div class="swatches">${[['default', 'linear-gradient(135deg,#f7b6c5,#a6cff3,#a5dfc3)', 'Default'], ['#f7b6c5', '#f7b6c5', 'Pink'], ['#a5dfc3', '#a5dfc3', 'Green'], ['#a6cff3', '#a6cff3', 'Blue'], ['#f8da55', '#f8da55', 'Yellow'], ['#cabbf3', '#cabbf3', 'Purple'], ['#fca5a5', '#fca5a5', 'Red'], ['#fdba74', '#fdba74', 'Orange'], ['#fde68a', '#fde68a', 'Gold'], ['#6ee7b7', '#6ee7b7', 'Mint'], ['#67e8f9', '#67e8f9', 'Cyan'], ['#c4b5fd', '#c4b5fd', 'Lavender'], ['#f9a8d4', '#f9a8d4', 'Rose'], ['#d6d3d1', '#d6d3d1', 'Stone'], ['#1e1b4b', '#1e1b4b', 'Midnight'], ['#1c1917', '#1c1917', 'Black']].map(([k, c, n]) => `<button class="swatch${S.bg === k ? ' on' : ''}" data-act="bgpick" data-k="${k}" style="background:${c}" aria-label="${n}" title="${n}"></button>`).join('')}<label class="swatch" style="background:conic-gradient(red,#ff0,#0f0,cyan,blue,#f0f,red);font-size:0" title="Pick a color"><input class="vh" type="color" data-change="bgcustcol" value="${S.bg && S.bg.startsWith('#') && !['#f7b6c5','#a5dfc3','#a6cff3','#f8da55','#cabbf3','#fca5a5','#fdba74','#fde68a','#6ee7b7','#67e8f9','#c4b5fd','#f9a8d4','#d6d3d1','#1e1b4b','#1c1917'].includes(S.bg) ? S.bg : '#ff6699'}">Pick</label></div>
     <div class="acts" style="gap:10px"><label class="btn">${S.bg === 'custom' ? 'Change picture' : 'Use a picture'}<input class="vh" type="file" accept="image/*" data-file="bgimg"></label>${S.bg === 'custom' ? '<button class="btn bare" data-act="bgclear">Remove picture</button>' : ''}</div>${S.bg === 'custom' ? '<div class="bgprev" id="bgprev"></div>' : ''}
     ${installer && !standalone() ? '<div class="acts" style="margin-top:14px"><button class="btn solid" data-act="install">Install as an app</button></div>' : ''}
-    <label class="opt" style="margin-top:8px"><span>Hide suggestive series</span><input type="checkbox" data-change="safe"${S.safe ? ' checked' : ''}></label>
+    <h3 class="sec">Content</h3>
+    <label class="opt"><span>Hide suggestive series</span><input type="checkbox" data-change="safe"${S.safe ? ' checked' : ''}></label>
     <label class="opt"><span>Show 18+ titles</span><input type="checkbox" data-change="adult"${S.adult ? ' checked' : ''}></label>
-    <div id="siteprefs"></div>
+    <label class="opt"><span>Default to my preferred kind</span><input type="checkbox" data-change="stickkind"${S.stickkind ? ' checked' : ''}></label>
+    ${S.stickkind ? `<div class="seg" role="group" aria-label="Preferred kind" style="margin-top:6px">${[['all', 'All'], ['manga', 'Manga'], ['manhwa', 'Manhwa'], ['manhua', 'Manhua']].map(([k, n]) => `<button data-act="defkind" data-k="${k}" aria-pressed="${S.kind === k}">${n}</button>`).join('')}</div>` : ''}
+    <h3 class="sec">Library</h3>
+    <label class="line" style="gap:8px;align-items:center"><span>Default sort</span><label class="field" style="flex:1"><span class="vh">Default library sort</span><select data-change="defsort">${[['unread', 'Unread first'], ['read', 'Most read'], ['title', 'Title'], ['added', 'Recently added'], ['score', 'Highest rated']].map(([k, n]) => `<option value="${k}"${S.sort === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label></label>
     ${entries().length ? `<h3 class="sec">Your reading</h3><div class="stats"><div><strong>${st.week}</strong><span>chapters this week</span></div><div><strong>${st.month}</strong><span>in the last 30 days</span></div><div><strong>${st.streak}</strong><span>${st.streak === 1 ? 'day' : 'days'} in a row</span></div><div><strong>${st.total.toLocaleString('en-US')}</strong><span>chapters in all</span></div></div>
     ${heatmapHtml()}
     <h3 class="sec">Calendar</h3><div id="calbox">${calendarHtml(0)}</div>
@@ -1555,7 +1567,7 @@ function paintSitePrefs() {
   const allHosts = Object.keys(SITES).filter((h, _, a) => !a.some(o => o !== h && SITES[o] === SITES[h] && o.length < h.length));
   const uniq = [...new Map(allHosts.map(h => [SITES[h], h])).entries()].map(([n, h]) => ({ n, h }));
   const avail = uniq.filter(s => !S.includes(s.h));
-  box.innerHTML = `<h3 class="sec">Favorite reading sites</h3><p class="lede" style="padding-bottom:8px">Pick your preferred sites. The app tries these first when you tap a manga to read.</p>
+  box.innerHTML = `<h2 class="sec" style="font-size:18px">Where you read</h2><p class="lede" style="padding-bottom:8px">Pick your preferred sites and rank them. The app tries these first when you tap a manga to read.</p>
     ${S.length ? `<ul class="links siterank">${S.map((h, i) => `<li><span class="go"><span>${esc(SITES[h] || h)} <small>#${i + 1}</small></span></span><span class="btns"><button data-act="siteup" data-h="${esc(h)}" aria-label="Move up"${i === 0 ? ' disabled' : ''}>${ico('minus')}</button><button data-act="sitedn" data-h="${esc(h)}" aria-label="Move down"${i === S.length - 1 ? ' disabled' : ''}>${ico('plus')}</button><button data-act="siterm" data-h="${esc(h)}" aria-label="Remove">${ico('x')}</button></span></li>`).join('')}</ul>` : ''}
     ${avail.length ? `<form class="line" data-form="siteadd" style="margin-top:8px"><label class="field"><span class="vh">Add a site</span><select name="h">${avail.map(s => `<option value="${s.h}">${s.n}</option>`).join('')}</select></label><button class="btn">Add</button></form>` : '<p class="sub" style="margin-top:8px">All official sites added.</p>'}
     <h3 class="sec" style="margin-top:20px">My reading sites</h3><p class="lede" style="padding-bottom:8px">Add any site. When you tap a manga, the app opens that site with the title to search for.</p>
@@ -2154,6 +2166,7 @@ async function openPages(key) {
   else { try { f = await disk.get(key); } catch { /* handled below */ } if (!f) { toast('That file is no longer on this device.'); return closeTop(); } }
   const idx = f.blob ? await zipPages(f.blob) : null, total = f.urls?.length || f.pics?.length || idx.length;
   book = { f, idx, total, at: Math.min(f.at || 0, total - 1), mode: f.mode || db.set.rmode || (free ? 'scroll' : 'rtl'), urls: new Map(), off: [] };
+  if (db.set.screenon !== false) { const b = book; navigator.wakeLock?.request('screen').then(l => { if (book === b) b.screenWake = l; else l.release(); }, () => {}); }
   document.documentElement.classList.add('locked'); $('#app').inert = $('#nav').inert = true;
   const el = $('#pages'); el.hidden = false; el.className = '';
   drawPages(); clearTimeout(book.t); book.t = setTimeout(() => el.classList.add('quiet'), 2600);
@@ -2168,7 +2181,7 @@ function drawPages() {
       ${nextFree ? `<button class="btn solid" data-act="nextfree">Next: ${esc(nextFree.t)}</button>` : ''}
       ${b.f.free == null ? `<form class="stack" data-form="tie" style="width:min(330px,84vw)"><label class="field"><span class="vh">Series</span><select name="s"><option value="">Link to a series on my list</option>${entries().sort((a, b) => a.t.localeCompare(b.t)).map(x => `<option value="${x.id}"${x.id === b.f.series ? ' selected' : ''}>${esc(x.t)}</option>`).join('')}</select></label><div class="line"><label class="field"><span class="vh">Chapter</span><input name="c" type="number" step="any" min="0" inputmode="decimal" placeholder="Chapter" value="${b.f.ch ?? ''}"></label><button class="btn">Link</button></div></form>` : ''}
       <button class="btn" data-act="closepages">Close</button></div></div>
-    <div class="bars bot"><input id="seek" type="range" min="1" max="${b.total}" value="${b.at + 1}" aria-label="Page" ${b.mode === 'rtl' ? 'style="direction:rtl"' : ''}><div class="line"><span id="pno"></span><div class="seg" role="group" aria-label="Reading direction">${[['scroll', 'Webtoon', 'scroll down'], ['rtl', 'Manga', 'pages, right to left'], ['ltr', 'Comic', 'pages, left to right']].map(([k, n, how]) => `<button data-act="rmode" data-k="${k}" aria-pressed="${b.mode === k}" aria-label="${n}: ${how}">${n}</button>`).join('')}</div></div></div>`;
+    <div class="bars bot"><input id="seek" type="range" min="1" max="${b.total}" value="${b.at + 1}" aria-label="Page" ${b.mode === 'rtl' ? 'style="direction:rtl"' : ''}><div class="line"><span id="pno"${db.set.pageno === false ? ' hidden' : ''}></span><div class="seg" role="group" aria-label="Reading direction">${[['scroll', 'Webtoon', 'scroll down'], ['rtl', 'Manga', 'pages, right to left'], ['ltr', 'Comic', 'pages, left to right']].map(([k, n, how]) => `<button data-act="rmode" data-k="${k}" aria-pressed="${b.mode === k}" aria-label="${n}: ${how}">${n}</button>`).join('')}</div></div></div>`;
   const flow = $('#flow'), figs = $$('figure', flow);
   const fill = async i => {
     const fig = figs[i]; if (!fig || fig.busy || $('img', fig)) return; fig.busy = true;
@@ -2212,7 +2225,7 @@ function autoScroll(v) {
 let placeTimer; const keepPlace = () => { clearTimeout(placeTimer); const b = book; if (!b || b.f.urls) return; placeTimer = setTimeout(() => disk.put({ ...b.f, at: b.at, mode: b.mode, seen: Date.now() }).catch(() => {}), 400); };
 function shutPages() {
   if (!book) return;
-  autoScroll(0); book.off.forEach(o => o.disconnect()); clearTimeout(book.t);
+  autoScroll(0); book.off.forEach(o => o.disconnect()); clearTimeout(book.t); book.screenWake?.release?.().catch(() => {});
   for (const p of book.urls.values()) p.then(u => URL.revokeObjectURL(u), () => {});
   if (!book.f.urls) disk.put({ ...book.f, at: book.at, mode: book.mode, seen: Date.now() }).catch(() => {}).then(loadFiles);
   book = null; $('#pages').hidden = true; $('#pages').innerHTML = '';
@@ -2348,7 +2361,9 @@ const act = {
   siteup: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i > 0) { [S[i - 1], S[i]] = [S[i], S[i - 1]]; save(); paintSitePrefs(); } },
   sitedn: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i >= 0 && i < S.length - 1) { [S[i], S[i + 1]] = [S[i + 1], S[i]]; save(); paintSitePrefs(); } },
   siterm: b => { db.set.sites = db.set.sites.filter(h => h !== b.dataset.h); save(); paintSitePrefs(); },
-  csiterm: b => { db.set.customSites = (db.set.customSites || []).filter((_, i) => i !== +b.dataset.i); save(); paintSitePrefs(); }
+  csiterm: b => { db.set.customSites = (db.set.customSites || []).filter((_, i) => i !== +b.dataset.i); save(); paintSitePrefs(); },
+  defrmode: b => { db.set.rmode = b.dataset.k; save(); render(); },
+  defkind: b => { db.set.kind = b.dataset.k; save(); render(); }
 };
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
@@ -2364,6 +2379,10 @@ const change = {
   follow: el => { if (!el.checked) { db.set.follow = ''; save(); paintImport(); toast('No longer following that AniList list. Your series stay here.'); } },
   inapp: el => { const e = mine(+el.dataset.id); e.inApp = el.checked; save(); paintLinks(e.id, known.get(e.id)); paintTrack(e.id); state.dirty = true; },
   bgcustcol: el => { db.set.bg = el.value; save(); applyBg(); $$('.swatch').forEach(x => x.classList.toggle('on', false)); },
+  screenon: el => { db.set.screenon = el.checked; save(); },
+  pageno: el => { db.set.pageno = el.checked; save(); },
+  stickkind: el => { db.set.stickkind = el.checked; save(); render(); },
+  defsort: el => { db.set.sort = el.value; save(); },
   kind: el => { db.set.kind = el.value; save(); render(); }, newsort: el => { state.newSort = el.value; render(); },
   note: el => { mine(+el.dataset.id).note = el.value; save(); }, sort: el => { db.set.sort = el.value; save(); render(); }, safe: el => { db.set.safe = el.checked; save(); state.dirty = true; },
   adult: el => { db.set.adult = el.checked; save(); cacheRm('charts'); charts.v = null; charts.at = 0; state.dirty = true; loadCharts(); },
