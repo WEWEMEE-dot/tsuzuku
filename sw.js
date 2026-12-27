@@ -1,5 +1,5 @@
 /* Keeps the app itself available offline. Your list is stored separately by the browser. */
-const NAME = 'tsuzuku-a7f3e9b2';
+const NAME = 'tsuzuku-b8e4f1c3';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== NAME).map(n => caches.delete(n)))).then(() => self.clients.claim())));
