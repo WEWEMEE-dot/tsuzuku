@@ -712,7 +712,7 @@ function rankedReads(s) {
 function customSearchUrl(site, title) {
   const u = site.url || '';
   if (u.includes('{title}')) return u.replace('{title}', encodeURIComponent(title));
-  try { const base = new URL(u); base.pathname = base.pathname.replace(/\/$/, '') + '/search'; base.searchParams.set('q', title); return base.href; } catch { return u; }
+  return u;
 }
 
 /* These official sites let their pages open inside another page, so their chapters can be read right here.
@@ -1036,7 +1036,8 @@ function showReadSheet(id) {
     const own = web(e.link) && !reads.all.some(l => l.u === e.link);
     const custom = (db.set.customSites || []).map(cs => {
       const su = customSearchUrl(cs, e.t);
-      return `<li><a class="go" data-act="readout" data-id="${e.id}" href="${esc(su)}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>Ch. ${ch}, search</small></span>${ico('out')}</a></li>`;
+      const hasSearch = (cs.url || '').includes('{title}');
+      return `<li><a class="go" data-act="readout" data-id="${e.id}" href="${esc(su)}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${hasSearch ? `Ch. ${ch}, search` : 'open site'}</small></span>${ico('out')}</a></li>`;
     }).join('');
     sheet('', `<div class="hero" style="gap:14px;padding-bottom:8px">${cov(e, '76px', 240)}<div><h2 style="font-size:20px">${esc(e.t)}</h2><p style="font-size:28px;font-weight:700;margin:4px 0 0">Chapter ${ch}</p></div></div>
       <h3 class="sec">Read on</h3><ul class="links">${own ? readSheetLi(e, { u: e.link, n: linkName(e) }, ch, 'your link') : ''}${reads.all.map(l => readSheetLi(e, l, ch, '')).join('')}${reads.raw.map(l => readSheetLi(e, l, ch, tongue(l.l))).join('')}${custom}${!reads.all.length && !own && !custom ? '<li style="padding:8px 0;opacity:.6">No reading sites found yet.</li>' : ''}</ul>
@@ -1574,7 +1575,8 @@ function paintSitePrefs() {
     ${avail.length ? `<form class="line" data-form="siteadd" style="margin-top:8px"><label class="field"><span class="vh">Add a site</span><select name="h">${avail.map(s => `<option value="${s.h}">${s.n}</option>`).join('')}</select></label><button class="btn">Add</button></form>` : '<p class="sub" style="margin-top:8px">All official sites added.</p>'}
     <h3 class="sec" style="margin-top:20px">My reading sites</h3><p class="lede" style="padding-bottom:8px">Add any site. When you tap a manga, the app opens that site with the title to search for.</p>
     ${CS.length ? `<ul class="links siterank">${CS.map((s, i) => `<li><span class="go"><span>${esc(s.name)} <small>${esc(s.url.replace(/^https?:\/\//, '').slice(0, 30))}</small></span></span><button data-act="csiterm" data-i="${i}" aria-label="Remove ${esc(s.name)}">${ico('x')}</button></li>`).join('')}</ul>` : ''}
-    <form class="line" data-form="csite" style="margin-top:8px"><label class="field" style="flex:1"><span class="vh">Site name</span><input name="n" type="text" placeholder="Site name" autocomplete="off"></label><label class="field" style="flex:2"><span class="vh">Site URL</span><input name="u" type="text" inputmode="url" placeholder="https://example.com" autocomplete="off"></label><button class="btn">Add</button></form>`;
+    <form class="line" data-form="csite" style="margin-top:8px"><label class="field" style="flex:1"><span class="vh">Site name</span><input name="n" type="text" placeholder="Site name" autocomplete="off"></label><label class="field" style="flex:2"><span class="vh">Site URL</span><input name="u" type="text" inputmode="url" placeholder="https://site.com/search?q={title}" autocomplete="off"></label><button class="btn">Add</button></form>
+    <p style="font-size:12px;opacity:.6;margin:4px 0 0">Use <code>{title}</code> where the title goes, or paste a plain URL to open the site directly.</p>`;
 }
 
 function openSettings() { state.jump = ''; go('settings'); }
