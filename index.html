@@ -157,6 +157,12 @@ h1{font:400 clamp(35px,10vw,62px)/1.04 var(--big);letter-spacing:-.012em;padding
 .pick .tick .ico{width:19px;height:19px;stroke-width:3.4}
 .strip{display:flex;gap:10px;overflow-x:auto;margin:0 -16px;padding:4px 16px 10px;scroll-snap-type:x proximity;scroll-padding:16px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .strip>*{flex:0 0 104px;scroll-snap-align:start}
+.top{padding-top:26px}
+.top .sec{padding:0 0 8px}
+.top .chips{padding-block:4px 10px}
+.strip.ranked>*{flex-basis:120px}
+.rank{position:absolute;left:0;top:0;min-width:32px;height:32px;padding:0 7px;display:grid;place-items:center;background:var(--ink);color:var(--stock);font:400 17px/1 var(--big);border-radius:2px 0 5px 0}
+li:nth-child(-n+3)>.rank{background:var(--spot);color:var(--onspot)}
 .wait .cov{animation:pulse 1.2s ease-in-out infinite alternate}
 @keyframes pulse{to{opacity:.45}}
 .note{border:2px solid var(--ink);border-radius:5px;background:var(--sheet);padding:14px 16px;display:grid;gap:10px;justify-items:start;margin:18px 0}
@@ -308,6 +314,7 @@ h1{font:400 clamp(35px,10vw,62px)/1.04 var(--big);letter-spacing:-.012em;padding
   #nav a{padding:12px 0 10px}
   .kanji{right:10px;width:300px}
   .chips,.strip{margin-inline:0;padding-inline:0}
+  .strip.ranked{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:24px 16px;overflow:visible}
   .bar>.line{max-width:620px}
   .dock{bottom:18px;max-width:560px}
   #toast{bottom:22px;left:120px}
@@ -680,7 +687,7 @@ function settle(e, sig, base) {
   return { n, src };
 }
 
-const state = { tab: 'updates', scope: 'mine', check: null, picks: new Map(), setup: [], shelf: 'reading', find: '', q: '', newTab: 'started', newSort: 'followed',
+const state = { tab: 'updates', scope: 'mine', check: null, picks: new Map(), setup: [], shelf: 'reading', find: '', q: '', newTab: 'popular', pop: { comics: 'm3', manhwa: 'fresh' }, newSort: 'followed',
   filt: { tags: [], st: '', sort: 'popularity_asc', from: '' }, imp: null, scroll: {}, dirty: false };
 
 let checking = Promise.resolve();
@@ -809,6 +816,39 @@ async function loadEveryone(force) {
   everyone.busy = false;
 }
 
+/* The two charts on the New screen, counted from how many AniList readers follow each series.
+   One request fills every choice. It is made once a day, on the first visit; the last answer stays as a fallback. */
+const CHARTS = {
+  comics: { title: 'Most Followed New Comics', picks: { m1: ['1 month', 'the last month'], m3: ['3 months', 'the last 3 months'], m6: ['6 months', 'the last 6 months'] }, say: w => `Started in ${w}, most followers first.` },
+  manhwa: { title: 'Most Recent Popular Manhwas', picks: { fresh: ['New', 'Started in the last year, most talked about this week first.'], hot: ['Any age', 'Most talked about this week, old and new.'], soon: ['Upcoming', 'Not out yet, most awaited first.'] }, say: w => w }
+};
+const charts = { v: null, at: 0, err: null, busy: false };
+const chartsOld = () => !charts.v || isoDay(new Date(charts.at)) !== isoDay();
+async function loadCharts() {
+  if (charts.busy) return;
+  if (!charts.v) { const c = cacheGet('charts', 30 * DAY); if (c) { charts.v = c.v; charts.at = c.at; } }
+  if (!chartsOld()) return;
+  charts.busy = true; charts.err = null;
+  try {
+    const day = n => +dayBack(n).replace(/-/g, ''), out = `status_not:NOT_YET_RELEASED,startDate_lesser:${day(-1)}`, kr = 'countryOfOrigin:"KR"';
+    const page = (k, how) => `${k}:Page(perPage:24){media(type:MANGA,isAdult:false,format_not:NOVEL,${how}){id popularity countryOfOrigin genres startDate{year month day} title{english romaji} coverImage{large}}}`;
+    const data = await al('{' + [
+      ...[['m1', 30], ['m3', 91], ['m6', 183]].map(([k, n]) => page(k, `${out},startDate_greater:${day(n)},sort:POPULARITY_DESC`)),
+      page('fresh', `${kr},${out},startDate_greater:${day(365)},sort:TRENDING_DESC`),
+      page('hot', `${kr},${out},sort:TRENDING_DESC`),
+      page('soon', `${kr},status:NOT_YET_RELEASED,sort:POPULARITY_DESC`)
+    ].join(' ') + '}', null, 6);
+    if (!data?.m1) throw new Trouble('net');
+    const two = n => String(n || 1).padStart(2, '0');
+    charts.v = Object.fromEntries(Object.entries(data).map(([k, p]) => [k, p.media.map(m => ({
+      al: m.id, t: m.title.english || m.title.romaji, x: web(m.coverImage?.large), type: { KR: 'manhwa', CN: 'manhua', TW: 'manhua' }[m.countryOfOrigin] || 'manga',
+      fans: m.popularity, racy: m.genres.includes('Ecchi'), start: m.startDate?.year ? `${m.startDate.year}-${two(m.startDate.month)}-${two(m.startDate.day)}` : '', rough: !m.startDate?.day
+    }))]));
+    charts.at = Date.now(); cachePut('charts', charts.v);
+  } catch (e) { charts.err = e; }
+  charts.busy = false;
+}
+
 /* ============================== 5 catalogue lists ============================== */
 const kindTypes = () => db.set.kind === 'all' ? ['manga', 'manhwa', 'manhua', 'oel'] : [db.set.kind];
 function listUrl(o, page, limit = 30) {
@@ -928,9 +968,12 @@ const screens = {
   },
 
   new() {
-    const t = state.newTab, tabs = [['started', 'Just started'], ['soon', 'Coming soon'], ['volumes', 'Volumes']];
+    const t = state.newTab, tabs = [['popular', 'Popular'], ['started', 'Just started'], ['soon', 'Coming soon'], ['volumes', 'Volumes']];
     let body = '';
-    if (t === 'started') {
+    if (t === 'popular') {
+      body = `</div><div id="charts">${chartsHtml()}</div>`;
+      if (chartsOld() && !charts.busy && !charts.err) showCharts();
+    } else if (t === 'started') {
       const o = state.newSort === 'followed' ? { sort_by: 'popularity_asc', published_start_date_lower: dayBack(90) } : { sort_by: 'published_start_date_desc' };
       const f = feed(`new|${state.newSort}|${db.set.kind}|${db.set.safe}|${isoDay()}`, p => listUrl({ ...o, published_start_date_upper: isoDay() }, p));
       body = `<div class="line">${kindPick()}<label class="field"><span class="vh">Order</span><select data-change="newsort">${[['followed', 'Most followed'], ['newest', 'Newest first']].map(([k, n]) => `<option value="${k}"${state.newSort === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div></div>${feedBox(f, bigCard, 'big')}`;
@@ -1024,6 +1067,26 @@ function soonHtml(f) {
   const now = isoDay(), when = s => s.start && s.start >= now ? s.start : '9999';
   const list = [...f.items].sort((a, b) => when(a).localeCompare(when(b)) || (a.pop || 1e9) - (b.pop || 1e9));
   return `<ul class="toc">${list.map(s => `<li data-card="${s.id}"><button data-act="open" data-id="${s.id}" aria-label="Open ${esc(s.t)}">${cov(s, '46px')}</button><div><div class="lead"><h3><button data-act="open" data-id="${s.id}">${esc(s.t)}</button></h3><i></i><strong class="txt">${when(s) === '9999' ? 'No date' : niceDate(s.start, s.rough)}</strong></div><p class="sub">${mine(s.id) ? '<em>On your list.</em> ' : ''}${KINDS[s.type]}${s.by.length ? ' by ' + esc(s.by.slice(0, 2).join(' and ')) : ''}</p></div></li>`).join('')}</ul>${endMark()}`;
+}
+
+function chartsHtml() {
+  const v = charts.v;
+  if (!v && charts.err) return `<div class="note"><h3>That didn't load</h3><p>${esc(excuse(charts.err).replace('manga catalogue', 'reader charts'))}</p><button class="btn solid" data-act="recharts">Try again</button></div>`;
+  const own = new Map(entries().filter(e => e.al).map(e => [e.al, e]));
+  const card = (f, i) => {
+    const e = own.get(f.al), when = niceDate(f.start, f.rough);
+    return `<li class="card"><button class="open" data-act="openal" data-al="${f.al}">${cov(f)}<span class="two">${esc(f.t)}</span></button><p class="sub">${e ? '<em>On your list</em>' : `${f.fans.toLocaleString('en-US')} ${f.fans === 1 ? 'follower' : 'followers'}${when ? `<br>${when}` : ''}`}</p><span class="rank" aria-hidden="true">${i + 1}</span></li>`;
+  };
+  return Object.entries(CHARTS).map(([key, c]) => {
+    const on = state.pop[key], list = v?.[on]?.filter(f => !(db.set.safe && f.racy));
+    return `<section class="top"><h2 class="sec">${c.title}</h2><div class="chips" role="group" aria-label="${c.title}">${Object.entries(c.picks).map(([k, [n]]) => `<button class="chip" data-act="chart" data-c="${key}" data-k="${k}" aria-pressed="${on === k}">${n}</button>`).join('')}</div>
+      <p class="lede" style="margin-bottom:10px">${c.say(c.picks[on][1])}</p>
+      ${!v ? `<ul class="strip ranked wait">${'<li><div class="cov"></div></li>'.repeat(8)}</ul>` : list.length ? `<ul class="strip ranked">${list.map(card).join('')}</ul>` : '<p class="lede">Nothing here yet.</p>'}</section>`;
+  }).join('') + (v ? `<p class="status" style="margin-top:22px">${charts.err ? "Couldn't refresh just now. " : ''}From AniList readers. Updated ${ago(charts.at)}, refreshed daily.</p>` : '');
+}
+async function showCharts() {
+  const draw = () => { const b = $('#charts'); if (b) b.innerHTML = chartsHtml(); };
+  await loadCharts(); draw();
 }
 
 /* English book releases. The two adult imprints are left out. */
@@ -1870,13 +1933,14 @@ const act = {
   sheet: b => go(b.dataset.k), close: closeTop, open: b => go('m-' + b.dataset.id), reopen: b => openDetail(+b.dataset.id), redraw: render,
   openal: async b => {
     const a = +b.dataset.al, e = entries().find(e => e.al === a) || [...known.values()].find(s => s.al === a); if (e) return go('m-' + e.id);
-    b.closest('li')?.classList.add('wait');
+    const item = b.closest('li'); item?.classList.add('wait');
     try { const s = norm((await mb('/v1/source/anilist/' + a)).data?.series?.[0]); if (!s) throw new Trouble('none'); go('m-' + s.id); }
     catch (e) { toast(e.kind === 'none' ? "The catalogue doesn't have that one yet." : excuse(e)); }
-    b.closest('li')?.classList.remove('wait');
+    item?.classList.remove('wait');
   },
   sync: () => { if (state.tab === 'updates' && state.scope === 'all') return showEveryone(true); if (!entries().length) return; if (state.tab !== 'updates') act.tab({ dataset: { k: 'updates' } }); memo.clear(); cloudSync(); follow(true).then(() => check({ force: true })); },
   scope: b => { state.scope = b.dataset.k; render(); }, again: () => showEveryone(true),
+  chart: b => { state.pop[b.dataset.c] = b.dataset.k; render(); }, recharts: () => { charts.err = null; render(); },
   kind: b => { db.set.kind = b.dataset.k; save(); render(); }, newtab: b => { state.newTab = b.dataset.k; render(); }, shelf: b => { state.shelf = b.dataset.k; render(); },
   retry: b => { const f = [...feeds.values()].find(f => f.id === b.dataset.f); if (f) { f.err = null; pull(f); } },
   to: b => { const id = +b.dataset.id; setChapter(id, +b.dataset.n); repaint(id); },
@@ -1899,7 +1963,7 @@ const act = {
   export: exportList, tip: () => { db.set.tip = true; save(); render(); },
   install: async () => { const i = installer; if (!i) return; i.prompt(); if ((await i.userChoice)?.outcome === 'accepted') installer = null; },
   cloudnow: () => cloudSync(), cloudoff: () => { keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); toast('Off. The copy on your GitHub is still there.'); },
-  wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
+  wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.c.charts', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
   readin: b => { state.win = { id: +b.dataset.id, u: b.dataset.u }; go('w-' + b.dataset.id); }, closewin: leaveWin,
   readout: b => { const e = mine(+b.dataset.id); if (e) state.went = { id: e.id, ch: e.ch, at: Date.now() }; },
   wmark: () => {
@@ -1968,7 +2032,7 @@ addEventListener('storage', ev => {
   else if (ev.key === KEY) catchUp();
 });
 addEventListener('focus', backFromReading);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { catchUp(); backFromReading(); cloudSync(60e3); follow(); lookAhead(); paintStatus(); if (Date.now() - db.at.check > 3 * HOUR) check(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { catchUp(); backFromReading(); cloudSync(60e3); follow(); lookAhead(); paintStatus(); if ($('#charts') && chartsOld()) { charts.err = null; showCharts(); } if (Date.now() - db.at.check > 3 * HOUR) check(); } });
 
 $('#logo').innerHTML = wordmark;
 $('#sync').innerHTML = ico('sync'); $('#gear').innerHTML = ico('tune');
