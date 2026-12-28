@@ -801,19 +801,17 @@ function learnSite(link, title) {
 function customSearchUrl(site, title, ch) {
   const u = site.url || '';
   if (holds(u)) return u.replaceAll('{title}', encodeURIComponent(title)).replaceAll('{slug}', slugOf(title)).replaceAll('{chapter}', ch ?? 1);
-  if (!title) return u;
-  try { return 'https://www.google.com/search?q=' + encodeURIComponent('site:' + new URL(u).hostname + ' ' + title + (ch != null ? ' chapter ' + ch : '')); }
-  catch { return u; }
+  return u;
 }
 
 /* Every site you added, for any title, in your library or not. A chapter link you saved for this title wins over a search. */
-function customRows(e, title, ch, removable) {
+function customRows(e, title, ch, removable, id = e?.id) {
   return (db.set.customSites || []).map(cs => {
     const url = cs.url || '', saved = e && ownLink(e) && sameSite(e.link, url), made = holds(url);
-    const to = saved ? chapterUrl(e.link, ch) : customSearchUrl(cs, title, ch), here = e && (saved || made) && inside(to, e);
-    const what = saved || url.includes('{chapter}') ? `Ch. ${ch ?? 1}` : ch != null ? `Ch. ${ch}, search` : 'search';
+    const to = saved ? chapterUrl(e.link, ch) : customSearchUrl(cs, title, ch), here = inside(to, e);
+    const what = saved || url.includes('{chapter}') ? `Ch. ${ch ?? 1}` : !made ? 'home page' : ch != null ? `Ch. ${ch}, search` : 'search';
     const label = `<span>${esc(cs.name)} <small>${what}, ${here ? 'opens here' : 'opens outside the viewer'}</small></span>${ico(here ? 'reader' : 'out')}`;
-    return `<li>${here ? `<button class="go" data-act="readin" data-id="${e.id}" data-u="${esc(to)}">${label}</button>` : `<a class="go" data-act="readout"${e ? ` data-id="${e.id}"` : ''} href="${esc(to)}" target="_blank" rel="noopener">${label}</a>`}${removable ? `<button class="pin" data-act="csiterm" data-u="${esc(url)}" aria-label="Remove ${esc(cs.name)}">${ico('x')}</button>` : ''}</li>`;
+    return `<li>${here ? `<button class="go" data-act="readin" data-id="${id}" data-u="${esc(to)}">${label}</button>` : `<a class="go" data-act="readout"${e ? ` data-id="${e.id}"` : ''} href="${esc(to)}" target="_blank" rel="noopener">${label}</a>`}${removable ? `<button class="pin" data-act="csiterm" data-u="${esc(url)}" aria-label="Remove ${esc(cs.name)}">${ico('x')}</button>` : ''}</li>`;
   }).join('');
 }
 
@@ -1588,7 +1586,7 @@ function paintLinks(id, s) {
   const ch = e ? (left(e) ? Math.floor(e.ch) + 1 : (e.ch || 1)) : null;
   const li = (l, what, mineRow) => { const cu = chapterUrl(l.u, ch); return `<li>${inside(l.u, e) ? `<button class="go" data-act="readin" data-id="${id}" data-u="${esc(cu)}"><span>${esc(l.n)} <small>${what}, opens here</small></span>${ico('reader')}</button>` : `<a class="go" data-act="readout" data-id="${id}" href="${esc(cu)}" target="_blank" rel="noopener"><span>${esc(l.n)} <small>${what}</small></span>${ico('out')}</a>`}${e ? `<button class="pin" data-act="pin" data-id="${id}" data-u="${esc(l.u)}" aria-pressed="${readLink(e)?.u === l.u}" aria-label="Use ${esc(l.n)} for my Read button">${ico('pin')}</button>` : ''}${mineRow ? '' : `<button class="pin" data-act="sitegone" data-id="${id}" data-k="${esc(siteKey(l.u))}" aria-label="Remove ${esc(l.n)}">${ico('x')}</button>`}</li>`; };
   const own = e && ownLink(e) && ![...en, ...books, ...raw].some(l => l.u === e.link);
-  const customHtml = customRows(e, (e || s).t || '', ch, true);
+  const customHtml = customRows(e, (e || s).t || '', ch, true, id);
   box.innerHTML = `<h3 class="sec">Where to read</h3><ul class="links">${own ? li({ u: e.link, n: linkName(e) }, 'your link', true) : ''}${en.map(l => li(l, 'in English')).join('')}${books.map(l => li(l, 'English books')).join('')}${raw.map(l => li(l, `in ${tongue(l.l) || 'the original language'}`)).join('')}${customHtml}</ul>
     ${!s.full || en.length || books.length ? '' : `<p class="lede" style="padding:8px 0">No official English version listed yet${raw.length ? ', only the original.' : '.'}</p>`}
     ${e ? `<form class="line" data-form="link" data-id="${id}" style="margin-top:10px"><label class="field"><span class="vh">Your own link</span><input name="u" type="text" inputmode="url" placeholder="Paste your own link" value="${own ? esc(e.link) : ''}" autocomplete="off" autocapitalize="off"></label><button class="btn">Save</button></form>${own && !inside(e.link) ? `<label class="opt"><span>Open my link inside the app</span><input type="checkbox" data-change="inapp" data-id="${id}"${e.inApp ? ' checked' : ''}></label>` : ''}` : ''}
