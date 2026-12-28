@@ -790,8 +790,8 @@ function chapterPattern(link, title) {
 function learnSite(link, title) {
   const list = db.set.customSites || [], site = list.find(c => sameSite(c.url, link));
   if (!site) return null;
-  const chapters = title && chapterPattern(link, title), search = !chapters && chapterIn(link) == null && searchPattern(link);
-  const url = chapters || (search && !site.url.includes('{slug}') ? search : null);
+  const chapters = title && !site.url.includes('{title}') && chapterPattern(link, title), search = !chapters && chapterIn(link) == null && searchPattern(link);
+  const url = chapters || search;
   if (!url) return null;
   db.set.customSites = list.map(c => c === site ? { ...c, url } : c);
   nudgeSet();
