@@ -745,9 +745,14 @@ function rankedReads(s) {
 
 function customSearchUrl(site, title, ch) {
   let u = site.url || '';
-  if (u.includes('{title}')) u = u.replace('{title}', encodeURIComponent(title));
-  if (ch != null && u.includes('{chapter}')) u = u.replace('{chapter}', ch);
-  return u;
+  if (u.includes('{title}')) {
+    u = u.replace('{title}', encodeURIComponent(title));
+    if (ch != null && u.includes('{chapter}')) u = u.replace('{chapter}', ch);
+    return u;
+  }
+  if (!title) return u;
+  try { const host = new URL(u).hostname; return 'https://www.google.com/search?q=' + encodeURIComponent('site:' + host + ' ' + title + (ch != null ? ' chapter ' + ch : '')); }
+  catch { return u; }
 }
 
 function chapterUrl(base, ch) {
@@ -1089,7 +1094,7 @@ function showReadSheet(id) {
       const su = customSearchUrl(cs, e.t, ch);
       const hasSearch = (cs.url || '').includes('{title}');
       const hasCh = (cs.url || '').includes('{chapter}');
-      return `<li><a class="go" data-act="readout" data-id="${e.id}" href="${esc(su)}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${hasCh ? `Ch. ${ch}` : hasSearch ? `Ch. ${ch}, search` : 'open site'}</small></span>${ico('out')}</a></li>`;
+      return `<li><a class="go" data-act="readout" data-id="${e.id}" href="${esc(su)}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${hasCh ? `Ch. ${ch}` : hasSearch ? `Ch. ${ch}, search` : `Ch. ${ch}, search`}</small></span>${ico('out')}</a></li>`;
     }).join('');
     sheet('', `<div class="hero" style="gap:14px;padding-bottom:8px">${cov(e, '76px', 240)}<div><h2 style="font-size:20px">${esc(e.t)}</h2><p style="font-size:28px;font-weight:700;margin:4px 0 0">Chapter ${ch}</p></div></div>
       <h3 class="sec">Read on</h3><ul class="links">${own ? readSheetLi(e, { u: e.link, n: linkName(e) }, ch, 'your link') : ''}${reads.all.map(l => readSheetLi(e, l, ch, '')).join('')}${reads.raw.map(l => readSheetLi(e, l, ch, tongue(l.l))).join('')}${custom}${!reads.all.length && !own && !custom ? '<li style="padding:8px 0;opacity:.6">No reading sites found yet.</li>' : ''}</ul>
@@ -1497,7 +1502,7 @@ function paintLinks(id, s) {
     const su = customSearchUrl(cs, (e || s)?.t || '', ch);
     const hasCh = (cs.url || '').includes('{chapter}');
     const hasTitle = (cs.url || '').includes('{title}');
-    const label = hasCh ? `Ch. ${ch}` : hasTitle ? 'search' : 'open site';
+    const label = hasCh ? `Ch. ${ch}` : `Ch. ${ch}, search`;
     return `<li><a class="go" data-act="readout"${e ? ` data-id="${e.id}"` : ''} href="${esc(su)}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${label}</small></span>${ico('out')}</a></li>`;
   }).join('');
   box.innerHTML = `<h3 class="sec">Where to read</h3><ul class="links">${own ? li({ u: e.link, n: linkName(e) }, 'your link') : ''}${en.map(l => li(l, 'in English')).join('')}${books.map(l => li(l, 'English books')).join('')}${raw.map(l => li(l, `in ${tongue(l.l) || 'the original language'}`)).join('')}${customHtml}</ul>
