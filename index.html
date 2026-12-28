@@ -1018,7 +1018,7 @@ async function loadEveryone(force) {
 /* The two charts on the New screen, counted from how many AniList readers follow each series.
    One request fills every choice. It is made once a day, on the first visit; the last answer stays as a fallback. */
 const CHARTS = {
-  comics: { title: 'Most Followed New Comics', picks: { m1: ['1 month', 'the last month'], m3: ['3 months', 'the last 3 months'], m6: ['6 months', 'the last 6 months'] }, say: w => `Started in ${w}, most followers first.` },
+  comics: { title: 'Most Followed New Comics', picks: { d1: ['1 day', 'the last day'], w1: ['1 week', 'the last week'], m1: ['1 month', 'the last month'], m3: ['3 months', 'the last 3 months'], m6: ['6 months', 'the last 6 months'] }, say: w => `Started in ${w}, most followers first.` },
   manhwa: { title: 'Most Recent Popular Manhwas', picks: { fresh: ['New', 'Started in the last year, most talked about this week first.'], hot: ['Any age', 'Most talked about this week, old and new.'], soon: ['Upcoming', 'Not out yet, most awaited first.'] }, say: w => w }
 };
 const charts = { v: null, at: 0, err: null, busy: false };
@@ -1033,11 +1033,11 @@ async function loadCharts() {
     const adult = db.set.adult ? '' : 'isAdult:false,';
     const page = (k, how) => `${k}:Page(perPage:24){media(type:MANGA,${adult}format_not:NOVEL,${how}){id popularity countryOfOrigin genres startDate{year month day} title{english romaji} coverImage{large}}}`;
     const data = await al('{' + [
-      ...[['m1', 30], ['m3', 91], ['m6', 183]].map(([k, n]) => page(k, `${out},startDate_greater:${day(n)},sort:POPULARITY_DESC`)),
+      ...[['d1', 1], ['w1', 7], ['m1', 30], ['m3', 91], ['m6', 183]].map(([k, n]) => page(k, `${out},startDate_greater:${day(n)},sort:POPULARITY_DESC`)),
       page('fresh', `${kr},${out},startDate_greater:${day(365)},sort:TRENDING_DESC`),
       page('hot', `${kr},${out},sort:TRENDING_DESC`),
       page('soon', `${kr},status:NOT_YET_RELEASED,sort:POPULARITY_DESC`)
-    ].join(' ') + '}', null, 6);
+    ].join(' ') + '}', null, 8);
     if (!data?.m1) throw new Trouble('net');
     const two = n => String(n || 1).padStart(2, '0');
     charts.v = Object.fromEntries(Object.entries(data).map(([k, p]) => [k, p.media.map(m => ({
