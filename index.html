@@ -316,7 +316,7 @@ li:nth-child(-n+3)>.rank{background:var(--spot);color:var(--onspot)}
 #toast button{flex:none;white-space:nowrap;min-height:44px;padding:0 12px;text-decoration:underline;text-underline-offset:4px;font-weight:900;color:#ffd84f}
 
 /* ---------- an official site inside the app ---------- */
-#win{position:fixed;inset:0;z-index:48;background:var(--stock);display:grid;grid-template-rows:auto minmax(0,1fr)}
+#win{position:fixed;inset:0;z-index:48;background:var(--stock);display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 .wbar{display:flex;align-items:center;gap:6px;padding:env(safe-area-inset-top) 6px 0 2px;min-height:calc(56px + env(safe-area-inset-top));background:var(--stock);border-bottom:2px solid var(--ink)}
 .wbar b{flex:1;font-weight:900;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wbar small{display:block;font-weight:500;font-size:14px;color:var(--soft)}
@@ -775,20 +775,24 @@ function customSearchUrl(site, title, ch) {
   catch { return u; }
 }
 
-/* Every site you added, for any title, in your library or not. */
+/* Every site you added, for any title, in your library or not. A chapter link you saved for this title wins over a search. */
 function customRows(e, title, ch, removable) {
   return (db.set.customSites || []).map(cs => {
-    const url = cs.url || '', what = url.includes('{chapter}') ? `Ch. ${ch ?? 1}` : ch != null ? `Ch. ${ch}, search` : 'search';
-    return `<li><a class="go" data-act="readout"${e ? ` data-id="${e.id}"` : ''} href="${esc(customSearchUrl(cs, title, ch))}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${what}</small></span>${ico('out')}</a>${removable ? `<button class="pin" data-act="csiterm" data-u="${esc(url)}" aria-label="Remove ${esc(cs.name)}">${ico('x')}</button>` : ''}</li>`;
+    const url = cs.url || '', saved = e && ownLink(e) && sameSite(e.link, url), made = /\{(title|chapter)\}/.test(url);
+    const to = saved ? chapterUrl(e.link, ch) : customSearchUrl(cs, title, ch), here = e && (saved || made) && inside(to, e);
+    const what = saved || url.includes('{chapter}') ? `Ch. ${ch ?? 1}` : ch != null ? `Ch. ${ch}, search` : 'search';
+    const label = `<span>${esc(cs.name)} <small>${what}, ${here ? 'opens here' : 'opens outside the viewer'}</small></span>${ico(here ? 'reader' : 'out')}`;
+    return `<li>${here ? `<button class="go" data-act="readin" data-id="${e.id}" data-u="${esc(to)}">${label}</button>` : `<a class="go" data-act="readout"${e ? ` data-id="${e.id}"` : ''} href="${esc(to)}" target="_blank" rel="noopener">${label}</a>`}${removable ? `<button class="pin" data-act="csiterm" data-u="${esc(url)}" aria-label="Remove ${esc(cs.name)}">${ico('x')}</button>` : ''}</li>`;
   }).join('');
 }
 
+const CHAPTER = /(?:(?<![a-z])(?:chapter|chap|ch|episode|ep))[_\-\/.]?(\d+(?:\.\d+)?)/i;
+function chapterIn(u) { try { const m = CHAPTER.exec(new URL(u).pathname); return m ? +m[1] : null; } catch { return null; } }
 function chapterUrl(base, ch) {
   if (!base || ch == null) return base;
   try {
     const u = new URL(base), p = u.pathname;
-    const chPat = /(?:chapter|ch|chap|episode|ep)[_\-\/.]?(\d+(?:\.\d+)?)/i;
-    if (chPat.test(p)) return u.href.replace(chPat, m => m.replace(/\d+(?:\.\d+)?/, ch));
+    if (CHAPTER.test(p)) return u.origin + p.replace(CHAPTER, m => m.replace(/\d+(?:\.\d+)?$/, ch)) + u.search + u.hash;
   } catch { /* bad URL */ }
   return base;
 }
@@ -796,7 +800,8 @@ function chapterUrl(base, ch) {
 /* These official sites let their pages open inside another page, so their chapters can be read right here.
    Most others (VIZ, K MANGA...) refuse, so those open in their own window. */
 const INSIDE = /(^|\.)(mangaplus\.shueisha\.co\.jp|manta\.net|tapas\.io|omoi\.com|azuki\.co|lezhinus\.com)$/;
-const inside = (u, e) => { try { return INSIDE.test(new URL(u).hostname) || !!(e?.inApp && e.link === u); } catch { return false; } };
+const sameSite = (a, b) => !!siteKey(a) && siteKey(a) === siteKey(b);
+const inside = (u, e) => { try { if (new URL(u).protocol !== 'https:' && location.protocol === 'https:') return false; return INSIDE.test(new URL(u).hostname) || (db.set.customSites || []).some(c => !c.tab && sameSite(c.url, u)) || !!(e?.inApp && e.link && sameSite(e.link, u)); } catch { return false; } };
 const readBtn = (e, r, cls = '') => {
   const ch = left(e) ? Math.floor(e.ch) + 1 : (e.ch || 1);
   const cu = chapterUrl(r.u, ch);
@@ -1097,6 +1102,12 @@ const readLink = e => ownLink(e) ? { u: e.link, n: linkName(e) } : offRead(e);
 const linkName = e => { const s = known.get(e.id)?.links?.find(l => l.u === e.link); if (s) return s.n; try { return siteName({ url: e.link }); } catch { return 'my link'; } };
 const shortName = n => n.length > 14 ? n.slice(0, 13) + '…' : n;
 
+/* From the Reader tab. A manga you haven't got yet joins your library at chapter 1, so your place is kept. */
+function pickToRead(id) {
+  if (!mine(id)) { const x = known.get(id); if (!x) return; addSeries(x, 'reading'); toast(`${x.t} added to your library`); }
+  go('q-' + id);
+}
+
 function tapToRead(id) {
   const e = mine(id);
   if (!e) return go('m-' + id);
@@ -1123,6 +1134,7 @@ function showReadSheet(id) {
     const custom = customRows(e, e.t, ch);
     sheet('', `<div class="hero" style="gap:14px;padding-bottom:8px">${cov(e, '76px', 240)}<div><h2 style="font-size:20px">${esc(e.t)}</h2><p style="font-size:28px;font-weight:700;margin:4px 0 0">Chapter ${ch}</p></div></div>
       <h3 class="sec">Read on</h3><ul class="links">${own ? readSheetLi(e, { u: e.link, n: linkName(e) }, ch, 'your link') : ''}${reads.all.map(l => readSheetLi(e, l, ch, '')).join('')}${reads.raw.map(l => readSheetLi(e, l, ch, tongue(l.l))).join('')}${custom}${!reads.all.length && !own && !custom ? '<li style="padding:8px 0;opacity:.6">No reading sites found yet.</li>' : ''}</ul>
+      <form class="line" data-form="link" data-id="${id}" style="margin-top:12px"><label class="field" style="flex:1"><span class="vh">Chapter link for this manga</span><input name="u" type="text" inputmode="url" placeholder="Paste a chapter link for this manga" value="${esc(ownLink(e))}" autocomplete="off" autocapitalize="off"></label><button class="btn">Save</button></form>
       <div class="acts" style="margin-top:16px"><button class="btn bare" data-act="detail" data-id="${id}">Details and notes</button><button class="btn bare" data-act="gosites">Manage sites</button></div>`, e.t);
   };
   draw();
@@ -1164,6 +1176,24 @@ const paintClear = () => { const b = $('#clear'); if (b) b.innerHTML = clearHtml
 
 /* ============================== 6 the six screens ============================== */
 const TABS = { updates: ['Updates', '続'], new: ['New', '新'], browse: ['Browse', '探'], library: ['Library', '棚'], reader: ['Reader', '読'], settings: ['Settings', '設'] };
+
+/* The chapter you're on: the next unread one, or the last one when you're caught up. */
+const nowAt = e => left(e) ? Math.floor(e.ch) + 1 : (e.ch || 1);
+const readerRow = (id, title, note) => `<li><button class="go" data-act="rpick" data-id="${id}"><span>${esc(title)} <small>${note}</small></span>${ico('reader')}</button></li>`;
+function readerFound() {
+  const f = state.rfound;
+  if (!f) return '';
+  if (typeof f === 'string') return `<p class="lede" style="padding:8px 0">${esc(f)}</p>`;
+  return `<ul class="links" style="margin-top:8px">${f.map(x => readerRow(x.id, x.t, KINDS[x.type] || 'Manga')).join('')}</ul>`;
+}
+async function readerFind(q) {
+  state.rq = q;
+  const paint = v => { state.rfound = v; const box = $('#rres'); if (box) box.innerHTML = readerFound(); };
+  if (!q) return paint(null);
+  paint('Searching…');
+  try { const list = ((await mb(listUrl({ q }, 1, 10))).data || []).map(norm).filter(Boolean); if (state.rq === q) paint(list.length ? list : 'Nothing found by that name.'); }
+  catch (e) { if (state.rq === q) paint(excuse(e)); }
+}
 
 const screens = {
   updates() {
@@ -1215,21 +1245,26 @@ const screens = {
 
   library() {
     const all = entries();
-    if (!all.length) return `<h1>Your library</h1><div class="note"><h3>It's empty so far</h3><p>Pick what you're reading, or bring a list you already have.</p><div class="acts"><a class="btn solid" href="#updates" data-act="tab" data-k="updates">Pick series</a><a class="btn" href="#settings" data-act="tab" data-k="settings">Import a list</a></div></div>`;
+    if (!all.length) return `<h1>Your library</h1><div class="note"><h3>It's empty so far</h3><p>Pick what you're reading, or bring a list you already have.</p><div class="acts"><a class="btn solid" href="#updates" data-act="tab" data-k="updates">Pick series</a><a class="btn" href="#settings" data-act="tab" data-k="settings">Import a list</a></div></div>
+      <h2 class="sec">My files</h2><div class="acts"><label class="btn">${ico('plus')}Add files<input id="files" class="vh" type="file" multiple${takes('.cbz,.zip,.jpg,.jpeg,.png,.webp,image/*,application/zip,application/vnd.comicbook+zip')}></label></div><div id="shelfFiles">${filesHtml()}</div>`;
     const S = state.shelf, sorts = { unread: 'Unread first', read: 'Last read', title: 'Title', added: 'Last added', score: 'My score' };
     return `<h1>Your library</h1>${impNote()}<div class="bar">
       <div class="chips" role="group" aria-label="List">${Object.entries(LISTS).map(([k, n]) => `<button class="chip" data-act="shelf" data-k="${k}" aria-pressed="${S === k}">${n} <b>${all.filter(e => e.list === k).length}</b></button>`).join('')}</div>
       <div class="line">${all.length > 8 ? `<label class="field">${ico('browse')}<span class="vh">Find in your library</span><input id="find" type="search" placeholder="Find" value="${esc(state.find)}" autocomplete="off"></label>` : ''}
       <label class="field"><span class="vh">Sort by</span><select data-change="sort">${Object.entries(sorts).map(([k, n]) => `<option value="${k}"${db.set.sort === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div></div>
-      <div id="results">${results()}</div>`;
+      <div id="results">${results()}</div>
+      <h2 class="sec">My files</h2><p class="lede">Open manga files you own (.cbz, .zip or pictures). They stay on this device, and your place is remembered.</p>
+      <div class="bar"><div class="acts"><label class="btn solid">${ico('plus')}Add files<input id="files" class="vh" type="file" multiple${takes('.cbz,.zip,.jpg,.jpeg,.png,.webp,image/*,application/zip,application/vnd.comicbook+zip')}></label></div></div>
+      <div id="shelfFiles">${filesHtml()}</div>`;
   },
 
   reader() {
-    return `<h1>Reader</h1><p class="lede">Open manga files you own (.cbz, .zip or pictures). They stay on this device, and your place is remembered.</p>
-      <div class="bar"><div class="acts"><label class="btn solid">${ico('plus')}Add files<input id="files" class="vh" type="file" multiple${takes('.cbz,.zip,.jpg,.jpeg,.png,.webp,image/*,application/zip,application/vnd.comicbook+zip')}></label></div></div>
-      <div id="shelfFiles">${filesHtml()}</div>
-      <h2 class="sec">Free to read here</h2><p class="lede">Pepper &amp; Carrot by <a href="https://www.peppercarrot.com" target="_blank" rel="noopener">David Revoy</a>, all 40 episodes, shared under CC BY 4.0.</p>
-      <ul class="toc plain" style="margin-top:12px">${PEPPER.map((p, i) => `<li><div class="lead"><h3><button data-act="pepper" data-i="${i}">${esc(p.t)}</button></h3><i></i><strong>${i + 1}</strong></div></li>`).join('')}</ul>`;
+    const mineRows = entries().filter(e => e.list !== 'done').sort((a, b) => (b.read || 0) - (a.read || 0));
+    return `<h1>Reader</h1><p class="lede">Pick a manga and read it on your sites.</p>
+      ${(db.set.customSites || []).length ? '' : '<div class="acts"><button class="btn solid" data-act="gosites">Add your reading sites</button></div>'}
+      <form class="line" data-form="rfind" style="margin-top:12px"><label class="field" style="flex:1">${ico('browse')}<span class="vh">Find any manga</span><input name="q" type="search" placeholder="Find any manga" value="${esc(state.rq || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></label><button class="btn">Search</button></form>
+      <div id="rres">${readerFound()}</div>
+      ${mineRows.length ? `<h2 class="sec">Your manga</h2><ul class="links">${mineRows.map(e => readerRow(e.id, e.t, `Ch. ${nowAt(e)}`)).join('')}</ul>` : ''}`;
   },
   settings() {
     const st = readingStats(), S = db.set, toc = list => `<ul class="toc plain">${list.map(([n, v]) => `<li><div class="lead"><h3>${esc(n)}</h3><i></i><strong>${v}</strong></div></li>`).join('')}</ul>`;
@@ -1674,7 +1709,7 @@ function paintSitePrefs() {
     <details style="margin-top:12px"${open ? ' open' : ''}><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Remove sites you don't like</summary><ul class="links siterank">${kept.map(s => `<li><span class="go"><span>${esc(s.n)}</span></span><span class="btns"><button data-act="sitegone" data-k="${esc(s.n)}" aria-label="Remove ${esc(s.n)}">${ico('x')}</button></span></li>`).join('')}</ul></details>
     ${off.length ? `<h3 class="sec" style="margin-top:20px">Removed sites</h3><ul class="links siterank">${off.map(([k, n]) => `<li><span class="go"><span>${esc(n)}</span></span><button class="btn bare" data-act="siteback" data-k="${esc(k)}">Bring back</button></li>`).join('')}</ul>` : ''}
     <h3 class="sec" style="margin-top:20px">My reading sites</h3><p class="lede" style="padding-bottom:8px">Add any site. When you tap a manga, the app opens that site with the title to search for.</p>
-    ${CS.length ? `<ul class="links siterank">${CS.map((s, i) => `<li><span class="go"><span>${esc(s.name)} <small>${esc(s.url.replace(/^https?:\/\//, '').slice(0, 30))}</small></span></span><button data-act="csiterm" data-u="${esc(s.url)}" aria-label="Remove ${esc(s.name)}">${ico('x')}</button></li>`).join('')}</ul>` : ''}
+    ${CS.length ? `<ul class="links siterank">${CS.map((s, i) => `<li><span class="go"><span>${esc(s.name)} <small>${esc(s.url.replace(/^https?:\/\//, '').slice(0, 30))}</small></span></span><button class="btn bare" data-act="csitetab" data-u="${esc(s.url)}" aria-label="Where ${esc(s.name)} opens">${s.tab ? 'Outside' : 'In app'}</button><button data-act="csiterm" data-u="${esc(s.url)}" aria-label="Remove ${esc(s.name)}">${ico('x')}</button></li>`).join('')}</ul>` : ''}
     <form class="line" data-form="csite" style="margin-top:8px"><label class="field" style="flex:1"><span class="vh">Site name</span><input name="n" type="text" placeholder="Site name" autocomplete="off"></label><label class="field" style="flex:2"><span class="vh">Site URL</span><input name="u" type="text" inputmode="url" placeholder="https://site.com/search?q={title}" autocomplete="off"></label><button class="btn">Add</button></form>
     <p style="font-size:12px;opacity:.6;margin:4px 0 0">Use <code>{title}</code> where the title goes and <code>{chapter}</code> for the chapter number, or paste a plain URL.</p>`;
 }
@@ -2235,12 +2270,6 @@ async function loadBgImage() {
 }
 
 /* ============================== 9 reader for your own files ============================== */
-/* Pepper & Carrot, a free comic (CC BY 4.0). Name, last page, and the one page that is a moving picture. */
-const PEPPER = `Potion-of-Flight:4 Rainbow-potions:6 The-secret-ingredients:8 Stroke-of-genius:8.5 Special-holiday-episode:5 The-Potion-Contest:10 The-Wish:6 Pepper-s-Birthday-Party:7 The-Remedy:8 Summer-Special:6 The-Witches-of-Chaosah:7 Autumn-Clearout:8.6 The-Pyjama-Party:7 The-Dragon-s-Tooth:7 The-Crystal-Ball:9 The-Sage-of-the-Mountain:7 A-Fresh-Start:8 The-Encounter:8 Pollution:8 The-Picnic:7 The-Magic-Contest:8 The-Voting-System:11 Take-a-Chance:8 The-Unity-Tree:8 There-are-no-Shortcuts:10 Books-Are-Great:7 Coriander-s-Invention:7 The-Festivities:10.2 Destroyer-of-Worlds:9 Need-a-Hug:7 The-Fight:8 The-Battlefield:8 Spell-of-War:9 The-Knighting-of-Shichimi:11 The-Reflection:13 The-Surprise-Attack:16 The-Tears-of-the-Phoenix:9 The-Healer:9 The-Tavern:12 The-Weight-of-Expectations:11`.split(' ').map((x, i) => {
-  const [dir, n] = x.split(':'), [last, gif] = n.split('.').map(Number), no = String(i + 1).padStart(2, '0');
-  return { t: dir.replace(/-s-/g, "'s-").replace(/-/g, ' '), urls: Array.from({ length: last + 1 }, (_, p) => `https://www.peppercarrot.com/0_sources/ep${no}_${dir}/low-res/en_Pepper-and-Carrot_by-David-Revoy_E${no}P${String(p).padStart(2, '0')}.${p === gif ? 'gif' : 'jpg'}`) };
-});
-
 /* Big files go in the browser's own database, not in the small text store. */
 const disk = (() => {
   let p; const open = () => p ||= new Promise((ok, no) => { const r = indexedDB.open('tsuzuku', 1); r.onupgradeneeded = () => r.result.createObjectStore('files', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => { p = null; no(r.error); }; });
@@ -2300,11 +2329,10 @@ function guess(name) {
 let book = null;
 async function openPages(key) {
   shutPages();
-  const free = /^free(\d+)$/.exec(key); let f;
-  if (free) { const p = PEPPER[+free[1]]; if (!p) return closeTop(); f = { id: key, name: 'Pepper & Carrot: ' + p.t, urls: p.urls, at: 0, free: +free[1] }; }
-  else { try { f = await disk.get(key); } catch { /* handled below */ } if (!f) { toast('That file is no longer on this device.'); return closeTop(); } }
+  let f;
+  try { f = await disk.get(key); } catch { /* handled below */ } if (!f) { toast('That file is no longer on this device.'); return closeTop(); }
   const idx = f.blob ? await zipPages(f.blob) : null, total = f.urls?.length || f.pics?.length || idx.length;
-  book = { f, idx, total, at: Math.min(f.at || 0, total - 1), mode: f.mode || db.set.rmode || (free ? 'scroll' : 'rtl'), urls: new Map(), off: [] };
+  book = { f, idx, total, at: Math.min(f.at || 0, total - 1), mode: f.mode || db.set.rmode || 'rtl', urls: new Map(), off: [] };
   if (db.set.screenon !== false) { const b = book; navigator.wakeLock?.request('screen').then(l => { if (book === b) b.screenWake = l; else l.release(); }, () => {}); }
   document.documentElement.classList.add('locked'); $('#app').inert = $('#nav').inert = true;
   const el = $('#pages'); el.hidden = false; el.className = '';
@@ -2312,13 +2340,12 @@ async function openPages(key) {
 }
 const pageSrc = async i => { const b = book; if (b.f.urls) return b.f.urls[i]; if (!b.urls.has(i)) b.urls.set(i, (async () => URL.createObjectURL(b.f.pics ? b.f.pics[i] : await zipOne(b.f.blob, b.idx[i])))()); return b.urls.get(i); };
 function drawPages() {
-  const b = book, el = $('#pages'), scroll = b.mode === 'scroll', e = mine(b.f.series), nextFree = b.f.free != null && PEPPER[b.f.free + 1];
+  const b = book, el = $('#pages'), scroll = b.mode === 'scroll', e = mine(b.f.series);
   el.innerHTML = `<div class="bars top"><button class="tool" data-act="closepages" aria-label="Close the reader">${ico('back')}</button><b>${esc(b.f.name)}</b>${scroll ? `<button class="btn bare" id="auto" data-act="auto" aria-label="Scroll by itself: off">Auto</button>` : ''}</div>
     <div class="flow${scroll ? '' : ' page'}" id="flow" tabindex="0" aria-label="Pages" ${b.mode === 'rtl' ? 'dir="rtl"' : 'dir="ltr"'}>${Array.from({ length: b.total }, (_, i) => `<figure data-p="${i}">${i + 1}</figure>`).join('')}
       <div class="fin" dir="ltr">${wordmark}<p>${e ? `End of chapter ${b.f.ch}` : 'The end of this file'}</p>
       ${e ? `<button class="btn solid" data-act="finch">Mark chapter ${b.f.ch} of ${esc(shortName(e.t))} read</button>` : ''}
-      ${nextFree ? `<button class="btn solid" data-act="nextfree">Next: ${esc(nextFree.t)}</button>` : ''}
-      ${b.f.free == null ? `<form class="stack" data-form="tie" style="width:min(330px,84vw)"><label class="field"><span class="vh">Series</span><select name="s"><option value="">Link to a series on my list</option>${entries().sort((a, b) => a.t.localeCompare(b.t)).map(x => `<option value="${x.id}"${x.id === b.f.series ? ' selected' : ''}>${esc(x.t)}</option>`).join('')}</select></label><div class="line"><label class="field"><span class="vh">Chapter</span><input name="c" type="number" step="any" min="0" inputmode="decimal" placeholder="Chapter" value="${b.f.ch ?? ''}"></label><button class="btn">Link</button></div></form>` : ''}
+      ${`<form class="stack" data-form="tie" style="width:min(330px,84vw)"><label class="field"><span class="vh">Series</span><select name="s"><option value="">Link to a series on my list</option>${entries().sort((a, b) => a.t.localeCompare(b.t)).map(x => `<option value="${x.id}"${x.id === b.f.series ? ' selected' : ''}>${esc(x.t)}</option>`).join('')}</select></label><div class="line"><label class="field"><span class="vh">Chapter</span><input name="c" type="number" step="any" min="0" inputmode="decimal" placeholder="Chapter" value="${b.f.ch ?? ''}"></label><button class="btn">Link</button></div></form>`}
       <button class="btn" data-act="closepages">Close</button></div></div>
     <div class="bars bot"><input id="seek" type="range" min="1" max="${b.total}" value="${b.at + 1}" aria-label="Page" ${b.mode === 'rtl' ? 'style="direction:rtl"' : ''}><div class="line"><span id="pno"${db.set.pageno === false ? ' hidden' : ''}></span><div class="seg" role="group" aria-label="Reading direction">${[['scroll', 'Vertical', 'scroll down'], ['rtl', 'Manga', 'pages, right to left'], ['ltr', 'Comic', 'pages, left to right']].map(([k, n, how]) => `<button data-act="rmode" data-k="${k}" aria-pressed="${b.mode === k}" aria-label="${n}: ${how}">${n}</button>`).join('')}</div></div></div>`;
   const flow = $('#flow'), figs = $$('figure', flow);
@@ -2373,15 +2400,24 @@ function shutPages() {
 
 /* ---------- an official site, open inside the app ---------- */
 let win = null;
+/* For a site that won't be shown inside another page: on a computer it gets its own narrow window next to the app. */
+function openBeside(u) {
+  if (!matchMedia('(min-width:760px) and (pointer:fine)').matches) return false;
+  const w = Math.min(560, Math.round(screen.availWidth / 2));
+  const side = window.open('', '_blank', `popup,width=${w},height=${screen.availHeight},left=${screen.availWidth - w},top=0`);
+  if (!side) return false;
+  side.opener = null; side.location.href = u;
+  return true;
+}
 function openWin(id) {
   const e = mine(id), s = known.get(id), r = state.win?.id === id ? state.win : e && readLink(e); if (!r || !inside(r.u, e)) return closeTop();
   const official = inside(r.u);
   shutWin(true);
-  win = { id, u: r.u, from: Date.now(), ch: e?.ch, len: history.length };
+  win = { id, u: r.u, n: chapterIn(r.u) ?? (e ? nowAt(e) : 1), from: Date.now(), ch: e?.ch, len: history.length };
   document.documentElement.classList.add('locked'); $('#app').inert = $('#nav').inert = $('#sheet').inert = true;
   const el = $('#win'), name = `${(e || s)?.t || 'Reader'} on ${siteName({ url: r.u })}`; el.hidden = false; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', name);
   el.innerHTML = `<div class="wbar"><button class="tool" data-act="closewin" aria-label="Back to the app">${ico('back')}</button><b>${esc((e || s)?.t || '')}<small>${esc(siteName({ url: r.u }))}</small></b><span class="wnav" id="wnav"></span><span id="wmark"></span><a class="tool" href="${esc(r.u)}" target="_blank" rel="noopener" aria-label="Open in its own window">${ico('out')}</a></div>
-    <iframe id="wframe" src="${esc(r.u)}" title="${esc(name)}" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms${official ? ' allow-popups allow-popups-to-escape-sandbox' : ''} allow-storage-access-by-user-activation"></iframe>`;
+    <iframe id="wframe" src="${esc(r.u)}" title="${esc(name)}" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms${official ? ' allow-popups allow-popups-to-escape-sandbox' : ''} allow-storage-access-by-user-activation"></iframe>${(db.set.customSites || []).some(c => sameSite(c.url, r.u)) ? '<button class="btn bare" data-act="winaway" style="background:var(--stock);min-height:44px">Page not showing? Open it outside the viewer</button>' : ''}`;
   paintWin(); $('.wbar button', el).focus({ preventScroll: true });
   const tip = official ? 'winTip' : 'ownTip';
   if (!db.set[tip]) { db.set[tip] = true; save(); toast(official ? 'If the site asks you to sign in, use the arrow at the top right.' : "Blank page? Then that site doesn't allow this. Use the arrow at the top right.", null, 6500); }
@@ -2396,8 +2432,8 @@ function paintWin() {
   const b = $('#wmark'), nav = $('#wnav'), e = win && mine(win.id); if (!b) return;
   b.innerHTML = !e ? '' : left(e) ? `<button class="btn solid" data-act="wmark" aria-label="Mark chapter ${Math.min(Math.floor(e.ch) + 1, newest(e))} read">${ico('check')}${Math.min(Math.floor(e.ch) + 1, newest(e))}</button>` : `<span class="sub">Caught up</span>`;
   if (nav && e) {
-    const ch = Math.floor(e.ch), next = ch + 1, prev = ch, top = newest(e);
-    nav.innerHTML = `<button data-act="wprev" aria-label="Previous chapter"${prev < 1 ? ' disabled' : ''}>${ico('prev')}</button><span class="wch">Ch.${ch || 1}</span><button data-act="wnext" aria-label="Next chapter"${!top || next > top ? ' disabled' : ''}>${ico('next')}</button>`;
+    const at = win.n, top = newest(e), can = chapterIn(win.u) != null;
+    nav.innerHTML = `<button data-act="wprev" aria-label="Previous chapter"${!can || at <= 1 ? ' disabled' : ''}>${ico('prev')}</button><span class="wch">Ch.${at}</span><button data-act="wnext" aria-label="Next chapter"${!can || (top && at >= top) ? ' disabled' : ''}>${ico('next')}</button>`;
   }
 }
 function openMigrate(id) {
@@ -2418,10 +2454,9 @@ function openMigrate(id) {
 function shutMigrate() { const el = $('#migrate'); if (el) el.remove(); }
 
 function navigateChapter(e, ch) {
-  const r = readLink(e); if (!r) return;
-  const next = chapterUrl(r.u, ch);
-  const f = $('#wframe'); if (f) f.src = next;
-  win.u = next; paintWin(); repaint(e.id);
+  const next = chapterUrl(win.u, ch), f = $('#wframe');
+  if (f) f.src = next;
+  win.u = next; win.n = ch; if (state.win) state.win.u = next; paintWin(); repaint(e.id);
 }
 function shutWin(quiet) {
   if (!win) return;
@@ -2464,7 +2499,7 @@ function setTab(t) {
   state.scroll[state.tab] = scrollY; state.tab = t;
   const root = document.documentElement; root.dataset.tab = t;
   $('#kanji').setAttribute('d', GLYPH[t]); document.title = t === 'updates' ? 'Tsuzuku' : `${TABS[t][0]} | Tsuzuku`;
-  applyMode(); render(); if (t === 'reader') loadFiles();
+  applyMode(); render(); if (t === 'library') loadFiles();
   scrollTo(0, state.scroll[t] || 0);
 }
 
@@ -2522,18 +2557,27 @@ const act = {
   alerton: () => enableAlerts(), alertoff: () => disableAlerts(),
   wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.c.charts', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
   readin: b => { state.win = { id: +b.dataset.id, u: b.dataset.u }; go('w-' + b.dataset.id); }, closewin: leaveWin,
-  wprev: () => { if (!win) return; const e = mine(win.id); if (!e) return; const ch = Math.max(1, Math.floor(e.ch)); navigateChapter(e, ch - 1); },
-  wnext: () => { if (!win) return; const e = mine(win.id); if (!e) return; const ch = Math.floor(e.ch) + 1, top = newest(e); if (top && ch > top) return; setChapter(e.id, ch, { say: false }); win.ch = e.ch; navigateChapter(e, ch); },
-  readout: b => { const e = mine(+b.dataset.id); if (e) state.went = { id: e.id, ch: e.ch, at: Date.now() }; },
+  wprev: () => { const e = win && mine(win.id); if (e && win.n > 1) navigateChapter(e, Math.ceil(win.n) - 1); },
+  wnext: () => { const e = win && mine(win.id); if (!e) return; const n = Math.floor(win.n) + 1, top = newest(e); if (top && n > top) return; if (win.n > e.ch) setChapter(e.id, win.n, { say: false }); win.ch = e.ch; navigateChapter(e, n); },
+  readout: (b, ev) => {
+    const e = mine(+b.dataset.id); if (e) state.went = { id: e.id, ch: e.ch, at: Date.now() };
+    if (b.href && openBeside(b.href)) ev.preventDefault();
+  },
+  winaway: () => {
+    const u = win.u, id = win.id;
+    if (!openBeside(u)) window.open(u, '_blank', 'noopener');
+    db.set.customSites = db.set.customSites.map(c => sameSite(c.url, u) ? { ...c, tab: true } : c); save(); nudgeSet(); leaveWin(); state.dirty = true;
+    toast('That site will open outside the viewer from now on. Change it in Settings.', null, 6500);
+  },
   wmark: () => {
     const e = mine(win.id), to = Math.min(Math.floor(e.ch) + 1, newest(e)), early = e.src === 'readers' && e.base != null && to < newest(e) && to >= e.base;
     setChapter(e.id, to, { say: !early }); win.ch = e.ch; paintWin(); repaint(e.id);
     if (early) toast(`${left(e) > 1 ? `Chapters ${to + 1} to ${newest(e)}` : `Chapter ${newest(e)}`} may not be on ${siteName({ url: win.u })} yet.`, ['Hide for now', () => { e.lag = (e.lag || 0) + left(e); save(); badge(); paintWin(); repaint(e.id); toast(`${e.t} is caught up. The next chapter will show when it's due there.`); }], 9000);
   },
   auto: () => { autoScroll(((book.auto || 0) + 1) % 4); if (book.auto) setTimeout(() => $('#pages').classList.add('quiet'), 900); },
-  read: b => go('r-' + b.dataset.id), pepper: b => go('r-free' + b.dataset.i), closepages: closeTop,
+  read: b => go('r-' + b.dataset.id), rpick: b => pickToRead(+b.dataset.id), closepages: closeTop,
   binfile: async b => { const f = files.find(f => f.id === b.dataset.id); if (!b.sure) { b.sure = true; b.style.color = 'var(--spot)'; toast(`Tap the bin again to remove ${f.name}`); return; } await disk.del(f.id); loadFiles(); },
-  rmode: b => { book.mode = db.set.rmode = b.dataset.k; save(); drawPages(); }, nextfree: () => { const n = book.f.free + 1; history.replaceState(null, '', '#r-free' + n); trail[trail.length - 1] = 'r-free' + n; openPages('free' + n); },
+  rmode: b => { book.mode = db.set.rmode = b.dataset.k; save(); drawPages(); },
   finch: b => { const { series, ch } = book.f; if (mine(series)) { if (ch > mine(series).ch) setChapter(series, ch); else toast(`You're already at ${mine(series).ch}`); state.dirty = true; } b.disabled = true; },
   gosites: () => { state.jump = 'siteprefs'; if (state.tab === 'settings') render(); else go('settings'); },
   siteup: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i > 0) { [S[i - 1], S[i]] = [S[i], S[i - 1]]; save(); nudgeSet(); paintSitePrefs(); } },
@@ -2541,6 +2585,7 @@ const act = {
   siterm: b => { db.set.sites = db.set.sites.filter(h => h !== b.dataset.h); save(); nudgeSet(); paintSitePrefs(); },
   csiterm: b => { const name = db.set.customSites?.find(c => c.url === b.dataset.u)?.name; if (!name) return; removeCustom(b.dataset.u); sitesChanged(b.closest('#dLinks') ? state.open : 0); toast(`${name} removed. Bring it back in Settings.`); },
   readsheet: b => go('q-' + b.dataset.id),
+  csitetab: b => { db.set.customSites = db.set.customSites.map(c => c.url === b.dataset.u ? { ...c, tab: !c.tab } : c); sitesChanged(0); },
   sitegone: b => { removeSite(b.dataset.k); sitesChanged(+b.dataset.id || 0); toast(`${b.dataset.k} removed. Bring it back in Settings.`); },
   siteback: b => { restoreSite(b.dataset.k); sitesChanged(0); },
   defrmode: b => { db.set.rmode = b.dataset.k; save(); nudgeSet(); render(); },
@@ -2582,8 +2627,9 @@ document.addEventListener('submit', ev => {
   const f = ev.target; if (!f.dataset.form) return; ev.preventDefault();
   if (f.dataset.form === 'cloud') { const key = f.elements.k.value.trim(); if (key) { keyring({ key }); cloud.asked = 0; document.activeElement?.blur(); cloudSync().then(() => { if (!cloud.err) toast('Your list is on your GitHub now.'); else if (/accept|allowed/.test(cloud.err)) { keyring(null); paintCloud(); } }); } }
   if (f.dataset.form === 'anilist') { importAniList(f.elements.u.value); document.activeElement?.blur(); }
-  if (f.dataset.form === 'link') { let u = f.elements.u.value.trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; const e = mine(+f.dataset.id); try { if (u) new URL(u); e.link = u; if (u && isGone(u)) { markSite(siteKey(u), false); nudgeSet(); } save(); state.dirty = true; paintLinks(e.id, known.get(e.id)); paintTrack(e.id); toast(u ? 'Your Read button opens that link now' : 'Link removed'); } catch { toast("That doesn't look like a web address."); } }
+  if (f.dataset.form === 'link') { let u = f.elements.u.value.trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; const e = mine(+f.dataset.id); try { if (u) new URL(u); e.link = u; if (u && isGone(u)) { markSite(siteKey(u), false); nudgeSet(); } save(); state.dirty = true; if (u && !e.ch && chapterIn(u) > 1) setChapter(e.id, Math.ceil(chapterIn(u)) - 1, { say: false, counts: false }); if (location.hash === '#q-' + e.id) showReadSheet(e.id); else { paintLinks(e.id, known.get(e.id)); paintTrack(e.id); } toast(u ? 'Your Read button opens that link now' : 'Link removed'); } catch { toast("That doesn't look like a web address."); } }
   if (f.dataset.form === 'csite') { const n = f.elements.n.value.trim(), u = f.elements.u.value.trim(); if (!n || !u) return toast('Give the site a name and URL.'); let url = u; if (!/^https?:\/\//i.test(url)) url = 'https://' + url; try { new URL(url); } catch { return toast("That doesn't look like a web address."); } if (!db.set.customSites) db.set.customSites = []; db.set.customSites.push({ name: n, url }); if (db.set.hiddenSites?.['added:' + url]) markSite('added:' + url, false); if (!Object.values(SITES).includes(siteKey(url))) markSite(siteKey(url), false); save(); nudgeSet(); f.reset(); paintSitePrefs(); toast(`${n} added`); }
+  if (f.dataset.form === 'rfind') { readerFind(f.elements.q.value.trim()); f.elements.q.blur(); }
   if (f.dataset.form === 'siteadd') { const h = f.elements.h.value; if (h && !(db.set.sites || []).includes(h)) { db.set.sites.push(h); save(); nudgeSet(); paintSitePrefs(); } }
   if (f.dataset.form === 'tie') { const id = +f.elements.s.value, c = parseFloat(f.elements.c.value); if (!id || !Number.isFinite(c)) return toast('Pick a series and type the chapter.'); Object.assign(book.f, { series: id, ch: c }); keepPlace(); const at = book.at; drawPages(); book.at = at; setTimeout(() => $('.fin').scrollIntoView({ behavior: 'instant', inline: 'center' }), 60); toast('Linked'); }
 });
