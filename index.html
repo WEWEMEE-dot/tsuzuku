@@ -2123,7 +2123,7 @@ function mergeIn(far, joining) {
 /* ---------- or in your own free Google (Firebase) project ----------
    These two values come from the project's web config. They name the project and are not a password;
    the database rules are what keep the list to your own login. Empty means this is switched off. */
-const FIRE = { apiKey: '', projectId: '' };
+const FIRE = { apiKey: 'AIzaSyDlA0YVlkPRS1bMaqhxngDY2zFHSUCsV1A', projectId: 'manga-sync-b9fac' };
 const gkey = v => { try { if (v === null) localStorage.removeItem('tsuzuku.g'); else if (v) localStorage.setItem('tsuzuku.g', JSON.stringify(v)); return JSON.parse(localStorage.getItem('tsuzuku.g')) || {}; } catch { return {}; } };
 const onGoogle = () => !!(FIRE.apiKey && gkey().refresh);
 const fireDocs = () => `projects/${FIRE.projectId}/databases/(default)/documents`;
@@ -2215,7 +2215,10 @@ function nudgeSet() {
 }
 function cloudHtml() {
   if (!FIRE.apiKey) return gistHtml();
-  const g = gkey(), note = cloud.err ? `<div class="note"><h3>${esc(cloud.err)}</h3></div>` : '';
+  return googleHtml() + `<details style="margin-top:14px"${keyring().key || $('#cloud details')?.open ? ' open' : ''}><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">GitHub (only for chapter alerts)</summary>${gistHtml()}</details>`;
+}
+function googleHtml() {
+  const g = gkey(), note = cloud.err && !keyring().key ? `<div class="note"><h3>${esc(cloud.err)}</h3></div>` : '';
   if (g.refresh) return `<p class="lede" style="padding-bottom:10px" role="status">${cloud.busy ? 'Syncing.' : cloud.err ? esc(cloud.err) : `On. Last synced ${ago(g.at || Date.now())}.`} Signed in as ${esc(g.email)}. Sign in the same way on your other device.</p><div class="acts"><button class="btn solid" data-act="cloudnow">Sync now</button><button class="btn" data-act="gout">Sign out on this device</button></div>`;
   return `<p class="lede" style="padding-bottom:10px">Sign in with the email and password you made in your Firebase project, and your devices stay matched.</p>${note}<form class="stack" data-form="fire"><label class="field"><span class="vh">Email</span><input name="e" type="email" placeholder="Email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label><label class="field"><span class="vh">Password</span><input name="p" type="password" placeholder="Password" autocomplete="current-password" required></label><button class="btn solid">Sign in</button></form>`;
 }
