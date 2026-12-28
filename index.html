@@ -1492,7 +1492,15 @@ function paintLinks(id, s) {
   const { en, books, raw } = whereToRead(s);
   const li = (l, what) => `<li>${inside(l.u, e) ? `<button class="go" data-act="readin" data-id="${id}" data-u="${esc(l.u)}"><span>${esc(l.n)} <small>${what}, opens here</small></span>${ico('reader')}</button>` : `<a class="go" data-act="readout" data-id="${id}" href="${esc(l.u)}" target="_blank" rel="noopener"><span>${esc(l.n)} <small>${what}</small></span>${ico('out')}</a>`}${e ? `<button class="pin" data-act="pin" data-id="${id}" data-u="${esc(l.u)}" aria-pressed="${readLink(e)?.u === l.u}" aria-label="Use ${esc(l.n)} for my Read button">${ico('pin')}</button>` : ''}</li>`;
   const own = e && web(e.link) && ![...en, ...books, ...raw].some(l => l.u === e.link);
-  box.innerHTML = `<h3 class="sec">Where to read</h3><ul class="links">${own ? li({ u: e.link, n: linkName(e) }, 'your link') : ''}${en.map(l => li(l, 'in English')).join('')}${books.map(l => li(l, 'English books')).join('')}${raw.map(l => li(l, `in ${tongue(l.l) || 'the original language'}`)).join('')}</ul>
+  const ch = e ? (left(e) ? Math.floor(e.ch) + 1 : (e.ch || 1)) : null;
+  const customHtml = (db.set.customSites || []).map(cs => {
+    const su = customSearchUrl(cs, (e || s)?.t || '', ch);
+    const hasCh = (cs.url || '').includes('{chapter}');
+    const hasTitle = (cs.url || '').includes('{title}');
+    const label = hasCh ? `Ch. ${ch}` : hasTitle ? 'search' : 'open site';
+    return `<li><a class="go" data-act="readout"${e ? ` data-id="${e.id}"` : ''} href="${esc(su)}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${label}</small></span>${ico('out')}</a></li>`;
+  }).join('');
+  box.innerHTML = `<h3 class="sec">Where to read</h3><ul class="links">${own ? li({ u: e.link, n: linkName(e) }, 'your link') : ''}${en.map(l => li(l, 'in English')).join('')}${books.map(l => li(l, 'English books')).join('')}${raw.map(l => li(l, `in ${tongue(l.l) || 'the original language'}`)).join('')}${customHtml}</ul>
     ${en.length || books.length ? '' : `<p class="lede" style="padding:8px 0">No official English version listed yet${raw.length ? ', only the original.' : '.'}</p>`}
     ${e ? `<form class="line" data-form="link" data-id="${id}" style="margin-top:10px"><label class="field"><span class="vh">Your own link</span><input name="u" type="text" inputmode="url" placeholder="Paste your own link" value="${own ? esc(e.link) : ''}" autocomplete="off" autocapitalize="off"></label><button class="btn">Save</button></form>${own && !inside(e.link) ? `<label class="opt"><span>Open my link inside the app</span><input type="checkbox" data-change="inapp" data-id="${id}"${e.inApp ? ' checked' : ''}></label>` : ''}` : ''}
     ${e && readLink(e) ? `<div style="margin-top:10px"><button class="btn bare" data-act="migrate" data-id="${id}">${ico('swap')} Migrate to another site</button></div>` : ''}`;
