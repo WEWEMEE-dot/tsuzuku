@@ -500,7 +500,7 @@ const LISTS = { reading: 'Reading', plan: 'Plan to read', hold: 'On hold', done:
 const KINDS = { manga: 'Manga', manhwa: 'Manhwa', manhua: 'Manhua', oel: 'Comic', other: 'Comic', novel: 'Novel' };
 const STATES = { releasing: 'Ongoing', completed: 'Complete', hiatus: 'On hiatus', cancelled: 'Cancelled', upcoming: 'Not out yet', unknown: 'Unknown' };
 const KEY = 'tsuzuku.v1';
-const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, adult: false, kind: 'all', view: 'grid', sort: 'unread', tip: false, bg: 'default', sites: [], customSites: [] }, at: { check: 0 } });
+const blank = () => ({ v: 1, lib: {}, log: {}, gone: {}, set: { mode: 'auto', safe: false, adult: false, kind: 'all', view: 'grid', sort: 'unread', tip: false, bg: 'default', sites: [], customSites: [], hiddenSites: {} }, at: { check: 0 } });
 
 /* A damaged or hand-edited file must not trip the rest of the app. */
 function tidy(d) {
@@ -521,7 +521,7 @@ if (db.set.sites) db.set.sites = db.set.sites.filter(h => !/^(www\.)?webtoons\.c
 /* What you decide about a series, as opposed to what the app looks up. A change here gets a time stamp,
    so two devices can tell which of them has the newer word. */
 const MINE = ['list', 'ch', 'score', 'note', 'link', 'inApp', 'lag', 'rr'];
-const SYNC_SET = ['mode', 'safe', 'adult', 'kind', 'sort', 'sites', 'customSites', 'rmode', 'screenon', 'pageno', 'stickkind', 'follow', 'view', 'bg'];
+const SYNC_SET = ['mode', 'safe', 'adult', 'kind', 'sort', 'sites', 'customSites', 'hiddenSites', 'rmode', 'screenon', 'pageno', 'stickkind', 'follow', 'view', 'bg'];
 function stamp() {
   let changed = false;
   for (const e of Object.values(db.lib)) { const parts = MINE.map(k => e[k] || 0); if (e.fav) parts.push('fav'); const sig = JSON.stringify(parts); if (e.sig !== sig) { e.sig = sig; e.mod = Date.now(); changed = true; } }
@@ -718,10 +718,34 @@ function siteName(l) {
 const TONGUE = { en: 'English', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', fr: 'French', es: 'Spanish' };
 const tongue = l => TONGUE[l] || (/^zh/.test(l || '') ? 'Chinese' : '');
 
+/* Sites you removed. Each keeps its own time stamp, so removals made on two devices both survive a sync. */
+function siteKey(u) {
+  let host = ''; try { host = new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; }
+  const known = Object.keys(SITES).filter(h => host === h || host.endsWith('.' + h)).sort((a, b) => b.length - a.length)[0];
+  return known ? SITES[known] : host;
+}
+const isGone = u => !!db.set.hiddenSites?.[siteKey(u)]?.off;
+function markSite(key, off, extra) { if (key) db.set.hiddenSites = { ...db.set.hiddenSites, [key]: { ...db.set.hiddenSites?.[key], ...extra, off, at: Date.now() } }; }
+function removeSite(key) {
+  markSite(key, true);
+  db.set.sites = (db.set.sites || []).filter(h => SITES[h] !== key && h !== key);
+}
+function removeCustom(url) {
+  const list = db.set.customSites || [], site = list.find(c => c.url === url); if (!site) return;
+  db.set.customSites = list.filter(c => c !== site);
+  const key = siteKey(site.url), official = Object.values(SITES).includes(key), twin = db.set.customSites.some(c => siteKey(c.url) === key);
+  markSite(official || twin ? 'added:' + site.url : key, true, { custom: site });
+}
+function restoreSite(key) {
+  const site = db.set.hiddenSites?.[key]?.custom;
+  if (site && !(db.set.customSites || []).some(c => c.url === site.url)) db.set.customSites = [...(db.set.customSites || []), site];
+  markSite(key, false);
+}
+
 /* Official places to read, English first, then the original language. */
 const GONE = /^https?:\/\/([\w-]+\.)*(pocketcomics|webtoons)\.com(\/|$)/i;
 function whereToRead(s) {
-  const L = (s.links || []).filter(l => !GONE.test(l.u)), uniq = list => { const seen = new Set(); return list.filter(l => !seen.has(l.n) && seen.add(l.n)); };
+  const L = (s.links || []).filter(l => !GONE.test(l.u) && !isGone(l.u)), uniq = list => { const seen = new Set(); return list.filter(l => !seen.has(l.n) && seen.add(l.n)); };
   const first = n => n === 'Official site' ? 99 : ['MANGA Plus', 'K MANGA', 'VIZ'].indexOf(n) + 1 || 9;
   const deep = l => /\/chapters\//.test(l.u) ? 0 : 1;
   const online = l => l.k === 'webplatform' || /viz\.com\/shonenjump\/chapters/.test(l.u);
@@ -744,10 +768,19 @@ function rankedReads(s) {
 }
 
 function customSearchUrl(site, title, ch) {
-  let u = site.url || '';
-  if (u.includes('{title}')) u = u.replace('{title}', encodeURIComponent(title));
-  if (ch != null && u.includes('{chapter}')) u = u.replace('{chapter}', ch);
-  return u;
+  const u = site.url || '';
+  if (/\{(title|chapter)\}/.test(u)) return u.replaceAll('{title}', encodeURIComponent(title)).replaceAll('{chapter}', ch ?? 1);
+  if (!title) return u;
+  try { return 'https://www.google.com/search?q=' + encodeURIComponent('site:' + new URL(u).hostname + ' ' + title + (ch != null ? ' chapter ' + ch : '')); }
+  catch { return u; }
+}
+
+/* Every site you added, for any title, in your library or not. */
+function customRows(e, title, ch, removable) {
+  return (db.set.customSites || []).map(cs => {
+    const url = cs.url || '', what = url.includes('{chapter}') ? `Ch. ${ch ?? 1}` : ch != null ? `Ch. ${ch}, search` : 'search';
+    return `<li><a class="go" data-act="readout"${e ? ` data-id="${e.id}"` : ''} href="${esc(customSearchUrl(cs, title, ch))}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${what}</small></span>${ico('out')}</a>${removable ? `<button class="pin" data-act="csiterm" data-u="${esc(url)}" aria-label="Remove ${esc(cs.name)}">${ico('x')}</button>` : ''}</li>`;
+  }).join('');
 }
 
 function chapterUrl(base, ch) {
@@ -1058,7 +1091,9 @@ function ticks(e) {
   for (let i = 1; i <= show; i++) { const c = i === n ? newest(e) : base + i; h += `<button class="todo" data-act="to" data-id="${e.id}" data-n="${c}" aria-label="Mark up to chapter ${c} read"></button>`; }
   return `<div class="ticks">${h}${n > show ? `<small>and ${n - show} more</small>` : ''}</div>`;
 }
-const readLink = e => web(e.link) ? { u: e.link, n: linkName(e) } : e.off;
+const offRead = e => e.off && !isGone(e.off.u) ? e.off : null;
+const ownLink = e => web(e.link) && !isGone(e.link) ? e.link : '';
+const readLink = e => ownLink(e) ? { u: e.link, n: linkName(e) } : offRead(e);
 const linkName = e => { const s = known.get(e.id)?.links?.find(l => l.u === e.link); if (s) return s.n; try { return siteName({ url: e.link }); } catch { return 'my link'; } };
 const shortName = n => n.length > 14 ? n.slice(0, 13) + '…' : n;
 
@@ -1083,14 +1118,9 @@ function showReadSheet(id) {
   const ch = left(e) ? Math.floor(e.ch) + 1 : (e.ch || 1);
   let s = known.get(id);
   const draw = () => {
-    const reads = s?.full ? rankedReads(s) : { all: e.off ? [{ u: e.off.u, n: e.off.n }] : [], raw: [] };
-    const own = web(e.link) && !reads.all.some(l => l.u === e.link);
-    const custom = (db.set.customSites || []).map(cs => {
-      const su = customSearchUrl(cs, e.t, ch);
-      const hasSearch = (cs.url || '').includes('{title}');
-      const hasCh = (cs.url || '').includes('{chapter}');
-      return `<li><a class="go" data-act="readout" data-id="${e.id}" href="${esc(su)}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${hasCh ? `Ch. ${ch}` : hasSearch ? `Ch. ${ch}, search` : 'open site'}</small></span>${ico('out')}</a></li>`;
-    }).join('');
+    const reads = s?.full ? rankedReads(s) : { all: offRead(e) ? [{ u: e.off.u, n: e.off.n }] : [], raw: [] };
+    const own = ownLink(e) && !reads.all.some(l => l.u === e.link);
+    const custom = customRows(e, e.t, ch);
     sheet('', `<div class="hero" style="gap:14px;padding-bottom:8px">${cov(e, '76px', 240)}<div><h2 style="font-size:20px">${esc(e.t)}</h2><p style="font-size:28px;font-weight:700;margin:4px 0 0">Chapter ${ch}</p></div></div>
       <h3 class="sec">Read on</h3><ul class="links">${own ? readSheetLi(e, { u: e.link, n: linkName(e) }, ch, 'your link') : ''}${reads.all.map(l => readSheetLi(e, l, ch, '')).join('')}${reads.raw.map(l => readSheetLi(e, l, ch, tongue(l.l))).join('')}${custom}${!reads.all.length && !own && !custom ? '<li style="padding:8px 0;opacity:.6">No reading sites found yet.</li>' : ''}</ul>
       <div class="acts" style="margin-top:16px"><button class="btn bare" data-act="detail" data-id="${id}">Details and notes</button><button class="btn bare" data-act="gosites">Manage sites</button></div>`, e.t);
@@ -1452,10 +1482,10 @@ async function openDetail(id) {
   if (s) draw(); else sheet('', '<div class="hero wait"><div class="cov"></div><div></div></div>', 'Series');
   if (!s?.full) {
     try { const f = norm((await mb(`/v2/series/${id}?schema=full`)).data); if (state.open !== id) return; if (!f) throw new Trouble('http', { status: 404 }); s = f; draw(); }
-    catch (e) { if (state.open !== id) return; const box = $('#dLinks') || $('.pane'); box.insertAdjacentHTML('beforeend', `<div class="note"><h3>Couldn't load the details</h3><p>${esc(excuse(e))}</p><button class="btn solid" data-act="reopen" data-id="${id}">Try again</button></div>`); return; }
+    catch (e) { if (state.open !== id) return; if (!s && mine(id)) paintLinks(id, mine(id)); const box = $('#dLinks') || $('.pane'); box.insertAdjacentHTML('beforeend', `<div class="note"><h3>Couldn't load the details</h3><p>${esc(excuse(e))}</p><button class="btn solid" data-act="reopen" data-id="${id}">Try again</button></div>`); return; }
   }
   if (mine(id) && wantsLook(mine(id))) look(mine(id)).catch(() => {});
-  const e = mine(id); if (e && !e.off) { const w = rankedReads(s).all[0]; e.off = w ? { u: w.u, n: w.n } : null; e.genres = s.genres; save(); }
+  const e = mine(id); if (e && !offRead(e)) { const w = rankedReads(s).all[0]; e.off = w ? { u: w.u, n: w.n } : null; e.genres = s.genres; save(); }
   loadMore(id, s);
 }
 
@@ -1483,25 +1513,18 @@ function paintReadBar(id, s) {
   bar.innerHTML = `<div class="readnext">${r ? (inside(r.u, e)
     ? `<button class="btn solid big" data-act="readin" data-id="${id}" data-u="${esc(cu)}">Ch.${next}</button>`
     : `<a class="btn solid big" data-act="readout" data-id="${id}" href="${esc(cu)}" target="_blank" rel="noopener">Ch.${next}</a>`)
-    : `<button class="btn solid big" data-act="open" data-id="${id}" disabled>Ch.${next}</button>`}</div>`;
+    : `<button class="btn solid big" data-act="readsheet" data-id="${id}">Ch.${next}</button>`}</div>`;
 }
 
 function paintLinks(id, s) {
   const box = $('#dLinks'), e = mine(id); if (!box) return;
-  if (!s.full) { box.innerHTML = ''; return; }
-  const { en, books, raw } = whereToRead(s);
+  const { en, books, raw } = s.full ? whereToRead(s) : { en: [], books: [], raw: [] };
   const ch = e ? (left(e) ? Math.floor(e.ch) + 1 : (e.ch || 1)) : null;
-  const li = (l, what) => { const cu = chapterUrl(l.u, ch); return `<li>${inside(l.u, e) ? `<button class="go" data-act="readin" data-id="${id}" data-u="${esc(cu)}"><span>${esc(l.n)} <small>${what}, opens here</small></span>${ico('reader')}</button>` : `<a class="go" data-act="readout" data-id="${id}" href="${esc(cu)}" target="_blank" rel="noopener"><span>${esc(l.n)} <small>${what}</small></span>${ico('out')}</a>`}${e ? `<button class="pin" data-act="pin" data-id="${id}" data-u="${esc(l.u)}" aria-pressed="${readLink(e)?.u === l.u}" aria-label="Use ${esc(l.n)} for my Read button">${ico('pin')}</button>` : ''}</li>`; };
-  const own = e && web(e.link) && ![...en, ...books, ...raw].some(l => l.u === e.link);
-  const customHtml = (db.set.customSites || []).map(cs => {
-    const su = customSearchUrl(cs, (e || s)?.t || '', ch);
-    const hasCh = (cs.url || '').includes('{chapter}');
-    const hasTitle = (cs.url || '').includes('{title}');
-    const label = hasCh ? `Ch. ${ch}` : hasTitle ? 'search' : 'open site';
-    return `<li><a class="go" data-act="readout"${e ? ` data-id="${e.id}"` : ''} href="${esc(su)}" target="_blank" rel="noopener"><span>${esc(cs.name)} <small>${label}</small></span>${ico('out')}</a></li>`;
-  }).join('');
-  box.innerHTML = `<h3 class="sec">Where to read</h3><ul class="links">${own ? li({ u: e.link, n: linkName(e) }, 'your link') : ''}${en.map(l => li(l, 'in English')).join('')}${books.map(l => li(l, 'English books')).join('')}${raw.map(l => li(l, `in ${tongue(l.l) || 'the original language'}`)).join('')}${customHtml}</ul>
-    ${en.length || books.length ? '' : `<p class="lede" style="padding:8px 0">No official English version listed yet${raw.length ? ', only the original.' : '.'}</p>`}
+  const li = (l, what, mineRow) => { const cu = chapterUrl(l.u, ch); return `<li>${inside(l.u, e) ? `<button class="go" data-act="readin" data-id="${id}" data-u="${esc(cu)}"><span>${esc(l.n)} <small>${what}, opens here</small></span>${ico('reader')}</button>` : `<a class="go" data-act="readout" data-id="${id}" href="${esc(cu)}" target="_blank" rel="noopener"><span>${esc(l.n)} <small>${what}</small></span>${ico('out')}</a>`}${e ? `<button class="pin" data-act="pin" data-id="${id}" data-u="${esc(l.u)}" aria-pressed="${readLink(e)?.u === l.u}" aria-label="Use ${esc(l.n)} for my Read button">${ico('pin')}</button>` : ''}${mineRow ? '' : `<button class="pin" data-act="sitegone" data-id="${id}" data-k="${esc(siteKey(l.u))}" aria-label="Remove ${esc(l.n)}">${ico('x')}</button>`}</li>`; };
+  const own = e && ownLink(e) && ![...en, ...books, ...raw].some(l => l.u === e.link);
+  const customHtml = customRows(e, (e || s).t || '', ch, true);
+  box.innerHTML = `<h3 class="sec">Where to read</h3><ul class="links">${own ? li({ u: e.link, n: linkName(e) }, 'your link', true) : ''}${en.map(l => li(l, 'in English')).join('')}${books.map(l => li(l, 'English books')).join('')}${raw.map(l => li(l, `in ${tongue(l.l) || 'the original language'}`)).join('')}${customHtml}</ul>
+    ${!s.full || en.length || books.length ? '' : `<p class="lede" style="padding:8px 0">No official English version listed yet${raw.length ? ', only the original.' : '.'}</p>`}
     ${e ? `<form class="line" data-form="link" data-id="${id}" style="margin-top:10px"><label class="field"><span class="vh">Your own link</span><input name="u" type="text" inputmode="url" placeholder="Paste your own link" value="${own ? esc(e.link) : ''}" autocomplete="off" autocapitalize="off"></label><button class="btn">Save</button></form>${own && !inside(e.link) ? `<label class="opt"><span>Open my link inside the app</span><input type="checkbox" data-change="inapp" data-id="${id}"${e.inApp ? ' checked' : ''}></label>` : ''}` : ''}
     ${e && readLink(e) ? `<div style="margin-top:10px"><button class="btn bare" data-act="migrate" data-id="${id}">${ico('swap')} Migrate to another site</button></div>` : ''}`;
 }
@@ -1642,14 +1665,26 @@ function paintSitePrefs() {
   const S = db.set.sites || [], CS = db.set.customSites || [];
   const allHosts = Object.keys(SITES).filter((h, _, a) => !a.some(o => o !== h && SITES[o] === SITES[h] && o.length < h.length));
   const uniq = [...new Map(allHosts.map(h => [SITES[h], h])).entries()].map(([n, h]) => ({ n, h }));
-  const avail = uniq.filter(s => !S.includes(s.h));
+  const off = Object.entries(db.set.hiddenSites || {}).filter(([, v]) => v.off).map(([k, v]) => [k, v.custom?.name || k]).sort((a, b) => a[1].localeCompare(b[1]));
+  const kept = uniq.filter(s => !db.set.hiddenSites?.[s.n]?.off), avail = kept.filter(s => !S.includes(s.h));
+  const open = $('details', box)?.open;
   box.innerHTML = `<h2 class="sec" style="font-size:18px">Where you read</h2><p class="lede" style="padding-bottom:8px">Pick your preferred sites and rank them. The app tries these first when you tap a manga to read.</p>
     ${S.length ? `<ul class="links siterank">${S.map((h, i) => `<li><span class="go"><span>${esc(SITES[h] || h)} <small>#${i + 1}</small></span></span><span class="btns"><button data-act="siteup" data-h="${esc(h)}" aria-label="Move up"${i === 0 ? ' disabled' : ''}>${ico('minus')}</button><button data-act="sitedn" data-h="${esc(h)}" aria-label="Move down"${i === S.length - 1 ? ' disabled' : ''}>${ico('plus')}</button><button data-act="siterm" data-h="${esc(h)}" aria-label="Remove">${ico('x')}</button></span></li>`).join('')}</ul>` : ''}
     ${avail.length ? `<form class="line" data-form="siteadd" style="margin-top:8px"><label class="field"><span class="vh">Add a site</span><select name="h">${avail.map(s => `<option value="${s.h}">${s.n}</option>`).join('')}</select></label><button class="btn">Add</button></form>` : '<p class="sub" style="margin-top:8px">All official sites added.</p>'}
+    <details style="margin-top:12px"${open ? ' open' : ''}><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">Remove sites you don't like</summary><ul class="links siterank">${kept.map(s => `<li><span class="go"><span>${esc(s.n)}</span></span><span class="btns"><button data-act="sitegone" data-k="${esc(s.n)}" aria-label="Remove ${esc(s.n)}">${ico('x')}</button></span></li>`).join('')}</ul></details>
+    ${off.length ? `<h3 class="sec" style="margin-top:20px">Removed sites</h3><ul class="links siterank">${off.map(([k, n]) => `<li><span class="go"><span>${esc(n)}</span></span><button class="btn bare" data-act="siteback" data-k="${esc(k)}">Bring back</button></li>`).join('')}</ul>` : ''}
     <h3 class="sec" style="margin-top:20px">My reading sites</h3><p class="lede" style="padding-bottom:8px">Add any site. When you tap a manga, the app opens that site with the title to search for.</p>
-    ${CS.length ? `<ul class="links siterank">${CS.map((s, i) => `<li><span class="go"><span>${esc(s.name)} <small>${esc(s.url.replace(/^https?:\/\//, '').slice(0, 30))}</small></span></span><button data-act="csiterm" data-i="${i}" aria-label="Remove ${esc(s.name)}">${ico('x')}</button></li>`).join('')}</ul>` : ''}
+    ${CS.length ? `<ul class="links siterank">${CS.map((s, i) => `<li><span class="go"><span>${esc(s.name)} <small>${esc(s.url.replace(/^https?:\/\//, '').slice(0, 30))}</small></span></span><button data-act="csiterm" data-u="${esc(s.url)}" aria-label="Remove ${esc(s.name)}">${ico('x')}</button></li>`).join('')}</ul>` : ''}
     <form class="line" data-form="csite" style="margin-top:8px"><label class="field" style="flex:1"><span class="vh">Site name</span><input name="n" type="text" placeholder="Site name" autocomplete="off"></label><label class="field" style="flex:2"><span class="vh">Site URL</span><input name="u" type="text" inputmode="url" placeholder="https://site.com/search?q={title}" autocomplete="off"></label><button class="btn">Add</button></form>
     <p style="font-size:12px;opacity:.6;margin:4px 0 0">Use <code>{title}</code> where the title goes and <code>{chapter}</code> for the chapter number, or paste a plain URL.</p>`;
+}
+
+/* Save, sync, and redraw whatever is showing sites. */
+function sitesChanged(id) {
+  save(); nudgeSet(); paintSitePrefs(); state.dirty = true;
+  const s = id && (known.get(id) || mine(id)), e = id && mine(id);
+  if (e && s?.full && !offRead(e)) { const w = rankedReads(s).all[0]; e.off = w ? { u: w.u, n: w.n } : null; save(); }
+  if (s) { paintTrack(id); paintLinks(id, s); }
 }
 
 function openSettings() { state.jump = ''; go('settings'); }
@@ -1998,7 +2033,15 @@ function mergeIn(far) {
     if (!db.setMod) db.setMod = {};
     const fm = far.setMod || {};
     if (!far.setMod && far.setAt) for (const k of SYNC_SET) if (far.set[k] !== undefined) fm[k] = far.setAt;
-    for (const k of SYNC_SET) { if (far.set[k] === undefined || (k === 'bg' && far.set[k] === 'custom')) continue; if ((fm[k] || 0) > (db.setMod[k] || 0)) { db.set[k] = far.set[k]; db.setMod[k] = fm[k]; } }
+    for (const k of SYNC_SET) { if (k === 'hiddenSites' || far.set[k] === undefined || (k === 'bg' && far.set[k] === 'custom')) continue; if ((fm[k] || 0) > (db.setMod[k] || 0)) { db.set[k] = far.set[k]; db.setMod[k] = fm[k]; } }
+    const gone = { ...db.set.hiddenSites };
+    for (const [k, v] of Object.entries(far.set.hiddenSites || {})) if (+v?.at > (gone[k]?.at || 0)) gone[k] = v;
+    db.set.hiddenSites = Object.fromEntries(Object.entries(gone).sort(([a], [b]) => a.localeCompare(b)));
+    for (const [k, v] of Object.entries(gone)) {
+      if (v.off) db.set.sites = (db.set.sites || []).filter(h => SITES[h] !== k && h !== k);
+      if (v.custom) db.set.customSites = v.off ? (db.set.customSites || []).filter(c => c.url !== v.custom.url) : db.set.customSites;
+    }
+    _setSnap = settingsStamp();
     db.setAt = Math.max(db.setAt || 0, far.setAt || 0);
   }
   return moved;
@@ -2496,7 +2539,10 @@ const act = {
   siteup: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i > 0) { [S[i - 1], S[i]] = [S[i], S[i - 1]]; save(); nudgeSet(); paintSitePrefs(); } },
   sitedn: b => { const h = b.dataset.h, S = db.set.sites, i = S.indexOf(h); if (i >= 0 && i < S.length - 1) { [S[i], S[i + 1]] = [S[i + 1], S[i]]; save(); nudgeSet(); paintSitePrefs(); } },
   siterm: b => { db.set.sites = db.set.sites.filter(h => h !== b.dataset.h); save(); nudgeSet(); paintSitePrefs(); },
-  csiterm: b => { db.set.customSites = (db.set.customSites || []).filter((_, i) => i !== +b.dataset.i); save(); nudgeSet(); paintSitePrefs(); },
+  csiterm: b => { const name = db.set.customSites?.find(c => c.url === b.dataset.u)?.name; if (!name) return; removeCustom(b.dataset.u); sitesChanged(b.closest('#dLinks') ? state.open : 0); toast(`${name} removed. Bring it back in Settings.`); },
+  readsheet: b => go('q-' + b.dataset.id),
+  sitegone: b => { removeSite(b.dataset.k); sitesChanged(+b.dataset.id || 0); toast(`${b.dataset.k} removed. Bring it back in Settings.`); },
+  siteback: b => { restoreSite(b.dataset.k); sitesChanged(0); },
   defrmode: b => { db.set.rmode = b.dataset.k; save(); nudgeSet(); render(); },
   defkind: b => { db.set.kind = b.dataset.k; save(); nudgeSet(); render(); }
 };
@@ -2536,8 +2582,8 @@ document.addEventListener('submit', ev => {
   const f = ev.target; if (!f.dataset.form) return; ev.preventDefault();
   if (f.dataset.form === 'cloud') { const key = f.elements.k.value.trim(); if (key) { keyring({ key }); cloud.asked = 0; document.activeElement?.blur(); cloudSync().then(() => { if (!cloud.err) toast('Your list is on your GitHub now.'); else if (/accept|allowed/.test(cloud.err)) { keyring(null); paintCloud(); } }); } }
   if (f.dataset.form === 'anilist') { importAniList(f.elements.u.value); document.activeElement?.blur(); }
-  if (f.dataset.form === 'link') { let u = f.elements.u.value.trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; const e = mine(+f.dataset.id); try { if (u) new URL(u); e.link = u; save(); state.dirty = true; paintLinks(e.id, known.get(e.id)); paintTrack(e.id); toast(u ? 'Your Read button opens that link now' : 'Link removed'); } catch { toast("That doesn't look like a web address."); } }
-  if (f.dataset.form === 'csite') { const n = f.elements.n.value.trim(), u = f.elements.u.value.trim(); if (!n || !u) return toast('Give the site a name and URL.'); let url = u; if (!/^https?:\/\//i.test(url)) url = 'https://' + url; try { new URL(url); } catch { return toast("That doesn't look like a web address."); } if (!db.set.customSites) db.set.customSites = []; db.set.customSites.push({ name: n, url }); save(); nudgeSet(); f.reset(); paintSitePrefs(); toast(`${n} added`); }
+  if (f.dataset.form === 'link') { let u = f.elements.u.value.trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; const e = mine(+f.dataset.id); try { if (u) new URL(u); e.link = u; if (u && isGone(u)) { markSite(siteKey(u), false); nudgeSet(); } save(); state.dirty = true; paintLinks(e.id, known.get(e.id)); paintTrack(e.id); toast(u ? 'Your Read button opens that link now' : 'Link removed'); } catch { toast("That doesn't look like a web address."); } }
+  if (f.dataset.form === 'csite') { const n = f.elements.n.value.trim(), u = f.elements.u.value.trim(); if (!n || !u) return toast('Give the site a name and URL.'); let url = u; if (!/^https?:\/\//i.test(url)) url = 'https://' + url; try { new URL(url); } catch { return toast("That doesn't look like a web address."); } if (!db.set.customSites) db.set.customSites = []; db.set.customSites.push({ name: n, url }); if (db.set.hiddenSites?.['added:' + url]) markSite('added:' + url, false); if (!Object.values(SITES).includes(siteKey(url))) markSite(siteKey(url), false); save(); nudgeSet(); f.reset(); paintSitePrefs(); toast(`${n} added`); }
   if (f.dataset.form === 'siteadd') { const h = f.elements.h.value; if (h && !(db.set.sites || []).includes(h)) { db.set.sites.push(h); save(); nudgeSet(); paintSitePrefs(); } }
   if (f.dataset.form === 'tie') { const id = +f.elements.s.value, c = parseFloat(f.elements.c.value); if (!id || !Number.isFinite(c)) return toast('Pick a series and type the chapter.'); Object.assign(book.f, { series: id, ch: c }); keepPlace(); const at = book.at; drawPages(); book.at = at; setTimeout(() => $('.fin').scrollIntoView({ behavior: 'instant', inline: 'center' }), 60); toast('Linked'); }
 });
