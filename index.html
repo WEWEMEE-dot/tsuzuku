@@ -2459,7 +2459,8 @@ function leaveWin() {
 }
 function paintWin() {
   const b = $('#wmark'), nav = $('#wnav'), e = win && mine(win.id); if (!b) return;
-  b.innerHTML = !e ? '' : left(e) ? `<button class="btn solid" data-act="wmark" aria-label="Mark chapter ${Math.min(Math.floor(e.ch) + 1, newest(e))} read">${ico('check')}${Math.min(Math.floor(e.ch) + 1, newest(e))}</button>` : `<span class="sub">Caught up</span>`;
+  const out = $('#win .wbar a'); if (out) out.href = win.u;
+  b.innerHTML = !e ? '' : win.n > e.ch ? `<button class="btn solid" data-act="wmark" aria-label="Mark chapter ${win.n} read">${ico('check')}${win.n}</button>` : `<span class="sub">${left(e) ? 'Read' : 'Caught up'}</span>`;
   if (nav && e) {
     const at = win.n, top = newest(e), can = chapterIn(win.u) != null;
     nav.innerHTML = `<button data-act="wprev" aria-label="Previous chapter"${!can || at <= 1 ? ' disabled' : ''}>${ico('prev')}</button><span class="wch">Ch.${at}</span><button data-act="wnext" aria-label="Next chapter"${!can || (top && at >= top) ? ' disabled' : ''}>${ico('next')}</button>`;
@@ -2493,11 +2494,10 @@ function shutWin(quiet) {
   $('#win').hidden = true; $('#win').innerHTML = ''; $('#sheet').inert = false;
   if (!sheetOn()) { document.documentElement.classList.remove('locked'); $('#app').inert = $('#nav').inert = false; }
   if (e) repaint(w.id, true);
-  if (!quiet && e && e.ch === w.ch && left(e) && Date.now() - w.from > 45e3) askDone(e);
+  if (!quiet && e && e.ch === w.ch && w.n > e.ch && left(e) && Date.now() - w.from > 45e3) askDone(e, w.n);
 }
 /* Back from reading somewhere else: offer to mark the chapter, so nothing has to be typed. */
-function askDone(e) {
-  const n = Math.min(Math.floor(e.ch) + 1, newest(e));
+function askDone(e, n = Math.min(Math.floor(e.ch) + 1, newest(e))) {
   toast(`Finished chapter ${n} of ${e.t}?`, ['Mark it read', () => { setChapter(e.id, n); repaint(e.id); }], 12000);
 }
 function backFromReading() {
@@ -2599,7 +2599,7 @@ const act = {
     toast('That site will open outside the viewer from now on. Change it in Settings.', null, 6500);
   },
   wmark: () => {
-    const e = mine(win.id), to = Math.min(Math.floor(e.ch) + 1, newest(e)), early = e.src === 'readers' && e.base != null && to < newest(e) && to >= e.base;
+    const e = mine(win.id), to = win.n, early = e.src === 'readers' && e.base != null && to < newest(e) && to >= e.base;
     setChapter(e.id, to, { say: !early }); win.ch = e.ch; paintWin(); repaint(e.id);
     if (early) toast(`${left(e) > 1 ? `Chapters ${to + 1} to ${newest(e)}` : `Chapter ${newest(e)}`} may not be on ${siteName({ url: win.u })} yet.`, ['Hide for now', () => { e.lag = (e.lag || 0) + left(e); save(); badge(); paintWin(); repaint(e.id); toast(`${e.t} is caught up. The next chapter will show when it's due there.`); }], 9000);
   },
