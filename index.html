@@ -321,6 +321,10 @@ li:nth-child(-n+3)>.rank{background:var(--spot);color:var(--onspot)}
 .wbar b{flex:1;font-weight:900;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wbar small{display:block;font-weight:500;font-size:14px;color:var(--soft)}
 .wbar .sub{margin:0;padding-right:4px}
+.wbar .wnav{display:flex;align-items:center;gap:2px}
+.wbar .wnav button{background:none;border:0;color:var(--ink);padding:4px;cursor:pointer;border-radius:6px;min-width:34px;min-height:34px;display:grid;place-items:center}
+.wbar .wnav button:disabled{opacity:.3;cursor:default}
+.wbar .wnav .wch{font-weight:800;font-size:14px;padding:4px 8px;border-radius:6px;white-space:nowrap}
 #win iframe{width:100%;height:100%;border:0;background:#fff;display:block}
 
 /* ---------- page reader ---------- */
@@ -346,6 +350,31 @@ li:nth-child(-n+3)>.rank{background:var(--spot);color:var(--onspot)}
 .fin svg{height:46px;fill:#fff}
 .file{display:grid;grid-template-columns:minmax(0,1fr) 44px;border-top:2px solid var(--ink);align-items:center;gap:8px}
 .file>button:first-child{padding:14px 0;width:100%}
+
+/* ---------- sticky read-next bar on series detail ---------- */
+.readnext{position:sticky;bottom:0;z-index:3;background:var(--sheet);border-top:2px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center}
+.readnext .btn.big{flex:1;font-size:17px;padding:14px 18px;font-weight:900;border-radius:12px}
+.readnext .btn.chaps{flex:0;white-space:nowrap}
+
+/* ---------- shortcuts grid ---------- */
+.shortcuts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 2px}
+.shortcuts a,.shortcuts button{display:flex;flex-direction:column;align-items:center;gap:5px;padding:12px 4px;border-radius:12px;background:var(--sheet);border:0;color:var(--ink);font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.shortcuts .sico{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:16px;font-weight:900;background:var(--spot);color:var(--onspot,#fff)}
+
+/* ---------- recent reading ---------- */
+.recent{list-style:none;padding:0;margin:0}
+.recent li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.recent li:last-child{border-bottom:0}
+.recent .ri{flex:1;min-width:0}
+.recent .ri h4{margin:0;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent .ri p{margin:2px 0 0;font-size:13px;color:var(--soft)}
+.recent button{background:0;border:0;color:var(--spot);font-weight:700;cursor:pointer;white-space:nowrap;padding:4px 8px}
+
+/* ---------- migrate dialog ---------- */
+.migrate-list{list-style:none;padding:0;margin:0;max-height:40vh;overflow:auto}
+.migrate-list li{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.migrate-list li:hover,.migrate-list li:focus{background:var(--sheet)}
+.migrate-list .sico{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;font-size:14px;font-weight:900;background:var(--spot);color:var(--onspot,#fff);flex-shrink:0}
 
 /* ---------- narrower iPhones: keep both buttons of a row on one line ---------- */
 @media (max-width:385px){.row .acts{gap:7px}.row .acts .btn{padding-inline:12px}}
@@ -458,7 +487,10 @@ const ICON = {
   x: '<path d="M5 5l14 14M19 5L5 19"/>', out: '<path d="M9.5 5H4.500v14.500H19v-5M13.5 4H20.500v7M20 4.500l-9 9"/>',
   pin: '<path d="M6 3.500h12v17l-6-4.6-6 4.600z"/>', back: '<path d="M15 4l-8 8 8 8"/>', filter: '<path d="M3 5h18l-7 8.200V20l-4-2.200v-4.600z"/>',
   bin: '<path d="M4 6.500h16M9 6V3.500h6V6M6 6.500l1 14h10l1-14"/>',
-  star: '<path d="M12 2.5l2.6 5.7 6.2.7-4.6 4.2 1.3 6.1L12 16.1l-5.5 3.1 1.3-6.1-4.6-4.2 6.2-.7z"/>'
+  star: '<path d="M12 2.5l2.6 5.7 6.2.7-4.6 4.2 1.3 6.1L12 16.1l-5.5 3.1 1.3-6.1-4.6-4.2 6.2-.7z"/>',
+  prev: '<path d="M15 4l-8 8 8 8"/>',
+  next: '<path d="M9 4l8 8-8 8"/>',
+  swap: '<path d="M7 4l-4 4 4 4M17 20l4-4-4-4M3 8h14a4 4 0 0 1 4 4v0M21 16H7a4 4 0 0 1-4-4v0"/>'
 };
 const ico = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const wordmark = `<svg viewBox="0 -10 2950 935" aria-hidden="true"><path d="${GLYPH.tsu}"/><path transform="translate(1000)" d="${GLYPH.du}"/><path transform="translate(2000)" d="${GLYPH.ku}"/></svg>`;
@@ -1395,7 +1427,7 @@ async function openDetail(id) {
     const y = drawn && $('.pane')?.scrollTop || 0; drawn = true;             // the full record may arrive while you're already scrolling
     const when = s.start ? (s.end && s.st === 'completed' ? [s.start.slice(0, 4), s.end.slice(0, 4)].filter((y, i, a) => a.indexOf(y) === i).join(' to ') : `since ${Date.parse(s.start) < Date.now() - 300 * DAY ? s.start.slice(0, 4) : niceDate(s.start, s.rough)}`) : '';
     sheet('', `<div class="hero">${cov(s, '(min-width:760px) 190px, 34vw', 360)}<div><h2 class="${s.t.length > 46 ? 'long' : ''}">${esc(s.t)}</h2>${s.nt && s.nt !== s.t ? `<p>${esc(s.nt)}</p>` : ''}${mine(id)?.aka ? `<p>You had it as ${esc(mine(id).aka)}</p>` : ''}<p>${KINDS[s.type] || 'Manga'}${s.by?.length ? ' by ' + esc(s.by.slice(0, 2).join(' and ')) : ''}<br>${STATES[s.st] || ''} ${when}</p></div></div>
-      <div id="dTrack"></div><div id="dLinks"></div><div id="dAbout"></div><div id="dMore"></div>`, s.t);
+      <div id="dTrack"></div><div id="dLinks"></div><div id="dAbout"></div><div id="dMore"></div><div id="dReadBar"></div>`, s.t);
     paintTrack(id, s); paintLinks(id, s); paintAbout(id, s); if (y) $('.pane').scrollTop = y;
   };
   if (s) draw(); else sheet('', '<div class="hero wait"><div class="cov"></div><div></div></div>', 'Series');
@@ -1422,6 +1454,16 @@ function paintTrack(id, s = known.get(id)) {
     ${e.src === 'readers' || e.lag ? `<label class="lag"><span>If your site is behind, by how many chapters?</span><span class="field"><input type="number" inputmode="numeric" min="0" max="99" value="${e.lag || 0}" data-change="lag" data-id="${id}"></span></label>` : ''}
     ${am && +am[1] > e.ch ? `<div class="line" style="justify-content:space-between"><p class="sub" style="margin:0">The anime reaches chapter ${am[1]}.</p><button class="btn bare" data-act="to" data-id="${id}" data-n="${am[1]}">Start after it</button></div>` : ''}
     <div class="reread"><span>Rereads</span><div class="step"><button data-act="rr" data-id="${id}" data-n="${Math.max(0, (e.rr || 0) - 1)}" aria-label="Decrease rereads">${ico('minus')}</button><strong>${e.rr || 0}</strong><button data-act="rr" data-id="${id}" data-n="${(e.rr || 0) + 1}" aria-label="Increase rereads">${ico('plus')}</button></div></div></div>`;
+  paintReadBar(id, s);
+}
+function paintReadBar(id, s) {
+  const bar = $('#dReadBar'), e = mine(id); if (!bar) return;
+  if (!e || !left(e)) { bar.innerHTML = ''; return; }
+  const r = readLink(e), next = Math.min(Math.floor(e.ch) + 1, newest(e));
+  bar.innerHTML = `<div class="readnext">${r ? (inside(r.u, e)
+    ? `<button class="btn solid big" data-act="readin" data-id="${id}" data-u="${esc(r.u)}">Ch.${next}</button>`
+    : `<a class="btn solid big" data-act="readout" data-id="${id}" href="${esc(r.u)}" target="_blank" rel="noopener">Ch.${next}</a>`)
+    : `<button class="btn solid big" data-act="open" data-id="${id}" disabled>Ch.${next}</button>`}</div>`;
 }
 
 function paintLinks(id, s) {
@@ -1432,7 +1474,8 @@ function paintLinks(id, s) {
   const own = e && web(e.link) && ![...en, ...books, ...raw].some(l => l.u === e.link);
   box.innerHTML = `<h3 class="sec">Where to read</h3><ul class="links">${own ? li({ u: e.link, n: linkName(e) }, 'your link') : ''}${en.map(l => li(l, 'in English')).join('')}${books.map(l => li(l, 'English books')).join('')}${raw.map(l => li(l, `in ${tongue(l.l) || 'the original language'}`)).join('')}</ul>
     ${en.length || books.length ? '' : `<p class="lede" style="padding:8px 0">No official English version listed yet${raw.length ? ', only the original.' : '.'}</p>`}
-    ${e ? `<form class="line" data-form="link" data-id="${id}" style="margin-top:10px"><label class="field"><span class="vh">Your own link</span><input name="u" type="text" inputmode="url" placeholder="Paste your own link" value="${own ? esc(e.link) : ''}" autocomplete="off" autocapitalize="off"></label><button class="btn">Save</button></form>${own && !inside(e.link) ? `<label class="opt"><span>Open my link inside the app</span><input type="checkbox" data-change="inapp" data-id="${id}"${e.inApp ? ' checked' : ''}></label>` : ''}` : ''}`;
+    ${e ? `<form class="line" data-form="link" data-id="${id}" style="margin-top:10px"><label class="field"><span class="vh">Your own link</span><input name="u" type="text" inputmode="url" placeholder="Paste your own link" value="${own ? esc(e.link) : ''}" autocomplete="off" autocapitalize="off"></label><button class="btn">Save</button></form>${own && !inside(e.link) ? `<label class="opt"><span>Open my link inside the app</span><input type="checkbox" data-change="inapp" data-id="${id}"${e.inApp ? ' checked' : ''}></label>` : ''}` : ''}
+    ${e && readLink(e) ? `<div style="margin-top:10px"><button class="btn bare" data-act="migrate" data-id="${id}">${ico('swap')} Migrate to another site</button></div>` : ''}`;
 }
 
 function paintAbout(id, s) {
@@ -2266,8 +2309,8 @@ function openWin(id) {
   win = { id, u: r.u, from: Date.now(), ch: e?.ch, len: history.length };
   document.documentElement.classList.add('locked'); $('#app').inert = $('#nav').inert = $('#sheet').inert = true;
   const el = $('#win'), name = `${(e || s)?.t || 'Reader'} on ${siteName({ url: r.u })}`; el.hidden = false; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', name);
-  el.innerHTML = `<div class="wbar"><button class="tool" data-act="closewin" aria-label="Back to the app">${ico('back')}</button><b>${esc((e || s)?.t || '')}<small>${esc(siteName({ url: r.u }))}</small></b><span id="wmark"></span><a class="tool" href="${esc(r.u)}" target="_blank" rel="noopener" aria-label="Open in its own window">${ico('out')}</a></div>
-    <iframe src="${esc(r.u)}" title="${esc(name)}" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms${official ? ' allow-popups allow-popups-to-escape-sandbox' : ''} allow-storage-access-by-user-activation"></iframe>`;
+  el.innerHTML = `<div class="wbar"><button class="tool" data-act="closewin" aria-label="Back to the app">${ico('back')}</button><b>${esc((e || s)?.t || '')}<small>${esc(siteName({ url: r.u }))}</small></b><span class="wnav" id="wnav"></span><span id="wmark"></span><a class="tool" href="${esc(r.u)}" target="_blank" rel="noopener" aria-label="Open in its own window">${ico('out')}</a></div>
+    <iframe id="wframe" src="${esc(r.u)}" title="${esc(name)}" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-forms${official ? ' allow-popups allow-popups-to-escape-sandbox' : ''} allow-storage-access-by-user-activation"></iframe>`;
   paintWin(); $('.wbar button', el).focus({ preventScroll: true });
   const tip = official ? 'winTip' : 'ownTip';
   if (!db.set[tip]) { db.set[tip] = true; save(); toast(official ? 'If the site asks you to sign in, use the arrow at the top right.' : "Blank page? Then that site doesn't allow this. Use the arrow at the top right.", null, 6500); }
@@ -2279,8 +2322,43 @@ function leaveWin() {
   if (trail.length > 1 && history.length === w.len && w.len < 50) { history.back(); setTimeout(out, 500); } else out();
 }
 function paintWin() {
-  const b = $('#wmark'), e = win && mine(win.id); if (!b) return;
+  const b = $('#wmark'), nav = $('#wnav'), e = win && mine(win.id); if (!b) return;
   b.innerHTML = !e ? '' : left(e) ? `<button class="btn solid" data-act="wmark" aria-label="Mark chapter ${Math.min(Math.floor(e.ch) + 1, newest(e))} read">${ico('check')}${Math.min(Math.floor(e.ch) + 1, newest(e))}</button>` : `<span class="sub">Caught up</span>`;
+  if (nav && e) {
+    const ch = Math.floor(e.ch), next = ch + 1, prev = ch, top = newest(e);
+    nav.innerHTML = `<button data-act="wprev" aria-label="Previous chapter"${prev < 1 ? ' disabled' : ''}>${ico('prev')}</button><span class="wch">Ch.${ch || 1}</span><button data-act="wnext" aria-label="Next chapter"${!top || next > top ? ' disabled' : ''}>${ico('next')}</button>`;
+  }
+}
+function openMigrate(id) {
+  const e = mine(id), s = known.get(id); if (!e || !s) return;
+  const { en, books, raw } = whereToRead(s);
+  const all = [...en, ...raw].filter(l => l.u !== readLink(e)?.u);
+  const from = readLink(e);
+  const fromName = from ? siteName({ url: from.u }) : 'current site';
+  const dialog = document.createElement('div');
+  dialog.id = 'migrate'; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-label', 'Migrate to another site');
+  dialog.style.cssText = 'position:fixed;inset:0;z-index:55;background:rgb(0 0 0/.5);display:grid;place-items:center;padding:16px';
+  dialog.innerHTML = `<div style="background:var(--stock);border-radius:16px;padding:20px;max-width:420px;width:100%;max-height:80vh;display:flex;flex-direction:column">
+    <h3 style="margin:0 0 4px">Migrate ${esc(e.t)}</h3><p class="sub" style="margin:0 0 14px">From <strong>${esc(fromName)}</strong> to:</p>
+    ${all.length ? `<ul class="migrate-list">${all.map(l => `<li><button style="display:contents;cursor:pointer;background:0;border:0;color:inherit;font:inherit;width:100%" data-act="domigrate" data-id="${id}" data-u="${esc(l.u)}"><span class="sico">${esc(l.n.charAt(0).toUpperCase())}</span><span>${esc(l.n)}</span></button></li>`).join('')}</ul>` : '<p class="lede">No other sites available for this series.</p>'}
+    <div class="acts" style="margin-top:14px"><button class="btn" data-act="migrateclose">Cancel</button></div></div>`;
+  document.body.appendChild(dialog);
+}
+function shutMigrate() { const el = $('#migrate'); if (el) el.remove(); }
+
+function navigateChapter(e, ch) {
+  const r = readLink(e); if (!r) return;
+  try {
+    const u = new URL(r.u), path = u.pathname;
+    const chPat = /(?:chapter|ch|chap)[_\-\/.]?\d+/i;
+    const numPat = /\/(\d+)\/?$/;
+    let next;
+    if (chPat.test(path)) next = u.href.replace(chPat, m => m.replace(/\d+/, ch));
+    else if (numPat.test(path)) next = u.href.replace(numPat, `/${ch}/`);
+    else next = r.u;
+    const f = $('#wframe'); if (f) f.src = next;
+    win.u = next; paintWin(); repaint(e.id);
+  } catch { /* bad URL, stay put */ }
 }
 function shutWin(quiet) {
   if (!win) return;
@@ -2354,6 +2432,16 @@ const act = {
   upto: b => { const e = mine(+b.dataset.id); setChapter(e.id, newest(e), { say: false, counts: false }); $(`[data-set="${e.id}"] input`).value = e.ch; },
   finish: () => { state.dirty = state.toTop = true; closeTop(); },
   pin: b => { const e = mine(+b.dataset.id); e.link = b.dataset.u; save(); paintLinks(e.id, known.get(e.id)); paintTrack(e.id); state.dirty = true; toast(`Your Read button now opens ${linkName(e)}`); },
+  migrate: b => openMigrate(+b.dataset.id),
+  domigrate: b => {
+    const e = mine(+b.dataset.id); if (!e) return;
+    const newUrl = b.dataset.u, oldName = linkName(e);
+    e.link = newUrl; e.inApp = false; save();
+    state.dirty = true; paintLinks(e.id, known.get(e.id)); paintTrack(e.id);
+    toast(`Migrated from ${oldName} to ${siteName({ url: newUrl })}`);
+    shutMigrate();
+  },
+  migrateclose: shutMigrate,
   more: b => { $('#desc').classList.remove('cut'); b.remove(); },
   tag: b => { const id = +b.dataset.id; TAGNAME[id] ||= b.dataset.n; state.filt = { tags: [id], st: '', sort: 'popularity_asc', from: '' }; state.q = ''; state.scroll.browse = 0; history.replaceState(null, '', '#browse'); trail.length = 0; if (state.tab === 'browse') { shutSheet(); render(); scrollTo(0, 0); } route(); },
   fav: b => { const e = mine(+b.dataset.id); e.fav = e.fav ? 0 : 1; save(); b.setAttribute('aria-pressed', !!e.fav); b.setAttribute('aria-label', e.fav ? 'Remove from favorites' : 'Add to favorites'); state.dirty = true; toast(e.fav ? `${e.t} is a favorite now` : `Removed ${e.t} from favorites`); },
@@ -2371,6 +2459,8 @@ const act = {
   alerton: () => enableAlerts(), alertoff: () => disableAlerts(),
   wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.c.charts', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
   readin: b => { state.win = { id: +b.dataset.id, u: b.dataset.u }; go('w-' + b.dataset.id); }, closewin: leaveWin,
+  wprev: () => { if (!win) return; const e = mine(win.id); if (!e) return; const ch = Math.max(1, Math.floor(e.ch)); navigateChapter(e, ch - 1); },
+  wnext: () => { if (!win) return; const e = mine(win.id); if (!e) return; const ch = Math.floor(e.ch) + 1, top = newest(e); if (top && ch > top) return; setChapter(e.id, ch, { say: false }); win.ch = e.ch; navigateChapter(e, ch); },
   readout: b => { const e = mine(+b.dataset.id); if (e) state.went = { id: e.id, ch: e.ch, at: Date.now() }; },
   wmark: () => {
     const e = mine(win.id), to = Math.min(Math.floor(e.ch) + 1, newest(e)), early = e.src === 'readers' && e.base != null && to < newest(e) && to >= e.base;
