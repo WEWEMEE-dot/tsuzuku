@@ -1022,7 +1022,7 @@ const CHARTS = {
   manhwa: { title: 'Most Recent Popular Manhwas', picks: { fresh: ['New', 'Started in the last year, most talked about this week first.'], hot: ['Any age', 'Most talked about this week, old and new.'], soon: ['Upcoming', 'Not out yet, most awaited first.'] }, say: w => w }
 };
 const charts = { v: null, at: 0, err: null, busy: false };
-const chartsOld = () => !charts.v || isoDay(new Date(charts.at)) !== isoDay();
+const chartsOld = () => !charts.v || !charts.v.d1 || Date.now() - charts.at > 12 * HOUR;
 async function loadCharts() {
   if (charts.busy) return;
   if (!charts.v) { const c = cacheGet('charts', 30 * DAY); if (c) { charts.v = c.v; charts.at = c.at; } }
@@ -1398,7 +1398,7 @@ function chartsHtml() {
     return `<section class="top"><h2 class="sec">${c.title}</h2><div class="chips" role="group" aria-label="${c.title}">${Object.entries(c.picks).map(([k, [n]]) => `<button class="chip" data-act="chart" data-c="${key}" data-k="${k}" aria-pressed="${on === k}">${n}</button>`).join('')}</div>
       <p class="lede" style="margin-bottom:10px">${c.say(c.picks[on][1])}</p>
       ${!v ? `<ul class="strip ranked wait">${'<li><div class="cov"></div></li>'.repeat(8)}</ul>` : list.length ? `<ul class="strip ranked">${list.map(card).join('')}</ul>` : '<p class="lede">Nothing here yet.</p>'}</section>`;
-  }).join('') + (v ? `<p class="status" style="margin-top:22px">${charts.err ? "Couldn't refresh just now. " : ''}From AniList readers. Updated ${ago(charts.at)}, refreshed daily.</p>` : '');
+  }).join('') + (v ? `<p class="status" style="margin-top:22px">${charts.err ? "Couldn't refresh just now. " : ''}From AniList readers. Updated ${ago(charts.at)}, refreshed every 12 hours.</p>` : '');
 }
 async function showCharts() {
   const draw = () => { const b = $('#charts'); if (b) b.innerHTML = chartsHtml(); };
