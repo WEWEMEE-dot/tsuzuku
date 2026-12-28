@@ -1490,9 +1490,9 @@ function paintLinks(id, s) {
   const box = $('#dLinks'), e = mine(id); if (!box) return;
   if (!s.full) { box.innerHTML = ''; return; }
   const { en, books, raw } = whereToRead(s);
-  const li = (l, what) => `<li>${inside(l.u, e) ? `<button class="go" data-act="readin" data-id="${id}" data-u="${esc(l.u)}"><span>${esc(l.n)} <small>${what}, opens here</small></span>${ico('reader')}</button>` : `<a class="go" data-act="readout" data-id="${id}" href="${esc(l.u)}" target="_blank" rel="noopener"><span>${esc(l.n)} <small>${what}</small></span>${ico('out')}</a>`}${e ? `<button class="pin" data-act="pin" data-id="${id}" data-u="${esc(l.u)}" aria-pressed="${readLink(e)?.u === l.u}" aria-label="Use ${esc(l.n)} for my Read button">${ico('pin')}</button>` : ''}</li>`;
-  const own = e && web(e.link) && ![...en, ...books, ...raw].some(l => l.u === e.link);
   const ch = e ? (left(e) ? Math.floor(e.ch) + 1 : (e.ch || 1)) : null;
+  const li = (l, what) => { const cu = chapterUrl(l.u, ch); return `<li>${inside(l.u, e) ? `<button class="go" data-act="readin" data-id="${id}" data-u="${esc(cu)}"><span>${esc(l.n)} <small>${what}, opens here</small></span>${ico('reader')}</button>` : `<a class="go" data-act="readout" data-id="${id}" href="${esc(cu)}" target="_blank" rel="noopener"><span>${esc(l.n)} <small>${what}</small></span>${ico('out')}</a>`}${e ? `<button class="pin" data-act="pin" data-id="${id}" data-u="${esc(l.u)}" aria-pressed="${readLink(e)?.u === l.u}" aria-label="Use ${esc(l.n)} for my Read button">${ico('pin')}</button>` : ''}</li>`; };
+  const own = e && web(e.link) && ![...en, ...books, ...raw].some(l => l.u === e.link);
   const customHtml = (db.set.customSites || []).map(cs => {
     const su = customSearchUrl(cs, (e || s)?.t || '', ch);
     const hasCh = (cs.url || '').includes('{chapter}');
