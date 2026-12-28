@@ -2079,13 +2079,15 @@ const keyring = v => { try { if (v === null) localStorage.removeItem('tsuzuku.gh
 const gh = (key, path, method = 'GET', body) => http('https://api.github.com' + path, { method, cache: 'no-store', headers: { Authorization: 'Bearer ' + key, Accept: 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }, 25000);
 /* Two copies hold the same thing when their stamps, removals and reading days match. */
 const printOf = d => JSON.stringify([Object.values(d.lib || {}).map(e => [e.id, e.mod || 0]).sort((a, b) => a[0] - b[0]), Object.entries(d.gone || {}).map(([i, g]) => [+i, g.at]).sort((a, b) => a[0] - b[0]), Object.entries(d.log || {}).sort().map(([k, m]) => [k, Object.entries(m).sort()])]);
-function mergeIn(far) {
+function mergeIn(far, joining) {
   let moved = 0; const num = k => /^\d+$/.test(k);
   for (const [id, g] of Object.entries(far.gone || {})) if (num(id) && +g?.at > (db.gone[id]?.at || 0)) db.gone[id] = { at: +g.at, al: +g.al || null };
   for (const [id, f] of Object.entries(far.lib || {})) {
     if (!num(id) || typeof f?.t !== 'string') continue;
     const e = db.lib[id]; f.id = +id; if (!LISTS[f.list]) f.list = 'reading'; f.ch = +f.ch || 0;
     if (!e) { if (!((db.gone[id]?.at || 0) > (f.mod || 0))) { db.lib[id] = f; moved++; } continue; }
+    if (joining && f.ch > e.ch) e.mod = 0;
+    else if (joining && e.ch > f.ch) f.mod = 0;
     if ((f.mod || 0) > (e.mod || 0)) { for (const k of [...MINE, 'fav', 'sig', 'mod']) e[k] = f[k]; e.read = Math.max(e.read || 0, f.read || 0); moved++; }
     if ((f.chk || 0) > (e.chk || 0)) for (const k of ['latest', 'base', 'src', 'up', 'chk', 'st']) e[k] = f[k];
     if ((f.paceAt || 0) > (e.paceAt || 0)) for (const k of ['gap', 'last', 'paceAt']) e[k] = f[k];
@@ -2097,7 +2099,15 @@ function mergeIn(far) {
     if (!db.setMod) db.setMod = {};
     const fm = far.setMod || {};
     if (!far.setMod && far.setAt) for (const k of SYNC_SET) if (far.set[k] !== undefined) fm[k] = far.setAt;
+    const both = {};
+    for (const [k, id] of [['sites', h => h], ['customSites', c => siteKey(c.url) || c.url]]) {
+      if (!joining && (fm[k] || db.setMod[k])) continue;
+      const have = db.set[k] || [], seenIds = new Set(have.map(id)), more = (far.set[k] || []).filter(x => !seenIds.has(id(x)));
+      if (!more.length && !(joining && have.length > (far.set[k] || []).length)) continue;
+      both[k] = [...(far.set[k] || []), ...have.filter(x => !(far.set[k] || []).some(y => id(y) === id(x)))];
+    }
     for (const k of SYNC_SET) { if (k === 'hiddenSites' || far.set[k] === undefined || (k === 'bg' && far.set[k] === 'custom')) continue; if ((fm[k] || 0) > (db.setMod[k] || 0)) { db.set[k] = far.set[k]; db.setMod[k] = fm[k]; } }
+    for (const [k, v] of Object.entries(both)) { db.set[k] = v; if (joining) db.setMod[k] = Date.now(); }
     const gone = { ...db.set.hiddenSites };
     for (const [k, v] of Object.entries(far.set.hiddenSites || {})) if (+v?.at > (gone[k]?.at || 0)) gone[k] = v;
     db.set.hiddenSites = Object.fromEntries(Object.entries(gone).sort(([a], [b]) => a.localeCompare(b)));
@@ -2112,13 +2122,15 @@ function mergeIn(far) {
 }
 async function cloudSync(age = 0) {
   const c = keyring(); if (!c.key || cloud.busy || Date.now() - cloud.asked < age) return;
-  clearTimeout(cloud.timer); cloud.busy = true; cloud.err = ''; cloud.asked = Date.now(); paintCloud();
+  clearTimeout(cloud.timer); cloud.timer = 0; cloud.busy = true; cloud.err = ''; cloud.asked = Date.now(); paintCloud();
   try {
-    if (!c.id) c.id = (await gh(c.key, '/gists?per_page=100')).find(g => g.files?.[FILE])?.id || '';
+    const joining = !c.at;
+    const mineGists = (await gh(c.key, '/gists?per_page=100')).filter(g => g.files?.[FILE]).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    if (mineGists[0]) c.id = mineGists[0].id;      // two devices that each made a copy end up on the older one
     let far = null;
     if (c.id) try { const f = (await gh(c.key, '/gists/' + c.id)).files?.[FILE]; far = f ? JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content) : null; } catch (e) { if (e.status !== 404) throw e; c.id = ''; }
     const setBefore = settingsStamp();
-    stamp(); const moved = far ? mergeIn(far) : 0;
+    stamp(); const moved = far ? mergeIn(far, joining) : 0;
     const setChanged = settingsStamp() !== setBefore;
     const syncSet = {}; for (const k of SYNC_SET) if (db.set[k] !== undefined) syncSet[k] = db.set[k];
     if (!far || printOf(far) !== printOf(db) || JSON.stringify(far.set || {}) !== JSON.stringify(syncSet) || (db.setAt || 0) !== (far.setAt || 0) || JSON.stringify(far.setMod || {}) !== JSON.stringify(db.setMod || {})) {
@@ -2129,12 +2141,12 @@ async function cloudSync(age = 0) {
     _setSnap = settingsStamp();
     if (setChanged) { applyMode(); applyBg(); }
     if (moved || setChanged) { if (sheetOn() || book || win) state.dirty = true; else render(); }
-  } catch (e) { cloud.err = e.status === 401 ? "GitHub didn't accept that key. It may have expired." : e.status === 403 || e.status === 404 ? "That key isn't allowed to use gists. Make one with gist ticked." : "Couldn't reach GitHub. It will try again."; }
+  } catch (e) { cloud.err = e.status === 401 ? "GitHub didn't accept that key. It may have expired." : e.status === 403 || e.status === 404 ? "That key isn't allowed to use gists. Make one with gist ticked." : e.status ? `GitHub answered with error ${e.status}. It will try again.` : e.kind === 'net' || e.kind === 'limit' ? "Couldn't reach GitHub. It will try again." : `Syncing hit a problem: ${e.message}`; }
   cloud.busy = false; paintCloud();
   if (cloud.again) { cloud.again = false; nudge(); }
 }
 /* A change was made here: send it on shortly, once the tapping stops. */
-function nudge() { if (!keyring().key) return; if (cloud.busy) { cloud.again = true; return; } clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudSync, 5000); }
+function nudge() { if (!keyring().key) return; if (cloud.busy) { cloud.again = true; return; } clearTimeout(cloud.timer); cloud.timer = setTimeout(() => { cloud.timer = 0; cloudSync(); }, 1500); }
 function nudgeSet() {
   const now = Date.now(), cur = {}, prev = JSON.parse(_setSnap);
   for (const k of SYNC_SET) if (db.set[k] !== undefined) cur[k] = db.set[k];
@@ -2684,7 +2696,10 @@ addEventListener('storage', ev => {
   else if (ev.key === KEY) catchUp();
 });
 addEventListener('focus', backFromReading);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { catchUp(); backFromReading(); cloudSync(60e3); follow(); lookAhead(); paintStatus(); if ($('#charts') && chartsOld()) { charts.err = null; showCharts(); } if (Date.now() - db.at.check > 3 * HOUR) check(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && cloud.timer) cloudSync(); });
+addEventListener('focus', () => cloudSync(15e3));
+setInterval(() => { if (document.visibilityState === 'visible') cloudSync(55e3); }, 60e3);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { catchUp(); backFromReading(); cloudSync(5e3); follow(); lookAhead(); paintStatus(); if ($('#charts') && chartsOld()) { charts.err = null; showCharts(); } if (Date.now() - db.at.check > 3 * HOUR) check(); } });
 
 $('#logo').innerHTML = wordmark;
 $('#sync').innerHTML = ico('sync');
