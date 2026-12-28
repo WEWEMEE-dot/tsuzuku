@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#f7b6c5">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src 'self' https: data: blob:; connect-src 'self' https://api.mangabaka.org https://graphql.anilist.co https://api.github.com https://gist.githubusercontent.com; frame-src https:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src 'self' https: data: blob:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://api.mangabaka.org https://graphql.anilist.co https://api.github.com https://gist.githubusercontent.com; frame-src https:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Tsuzuku">
@@ -2079,13 +2079,15 @@ const keyring = v => { try { if (v === null) localStorage.removeItem('tsuzuku.gh
 const gh = (key, path, method = 'GET', body) => http('https://api.github.com' + path, { method, cache: 'no-store', headers: { Authorization: 'Bearer ' + key, Accept: 'application/vnd.github+json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }, 25000);
 /* Two copies hold the same thing when their stamps, removals and reading days match. */
 const printOf = d => JSON.stringify([Object.values(d.lib || {}).map(e => [e.id, e.mod || 0]).sort((a, b) => a[0] - b[0]), Object.entries(d.gone || {}).map(([i, g]) => [+i, g.at]).sort((a, b) => a[0] - b[0]), Object.entries(d.log || {}).sort().map(([k, m]) => [k, Object.entries(m).sort()])]);
-function mergeIn(far) {
+function mergeIn(far, joining) {
   let moved = 0; const num = k => /^\d+$/.test(k);
   for (const [id, g] of Object.entries(far.gone || {})) if (num(id) && +g?.at > (db.gone[id]?.at || 0)) db.gone[id] = { at: +g.at, al: +g.al || null };
   for (const [id, f] of Object.entries(far.lib || {})) {
     if (!num(id) || typeof f?.t !== 'string') continue;
     const e = db.lib[id]; f.id = +id; if (!LISTS[f.list]) f.list = 'reading'; f.ch = +f.ch || 0;
     if (!e) { if (!((db.gone[id]?.at || 0) > (f.mod || 0))) { db.lib[id] = f; moved++; } continue; }
+    if (joining && f.ch > e.ch) e.mod = 0;
+    else if (joining && e.ch > f.ch) f.mod = 0;
     if ((f.mod || 0) > (e.mod || 0)) { for (const k of [...MINE, 'fav', 'sig', 'mod']) e[k] = f[k]; e.read = Math.max(e.read || 0, f.read || 0); moved++; }
     if ((f.chk || 0) > (e.chk || 0)) for (const k of ['latest', 'base', 'src', 'up', 'chk', 'st']) e[k] = f[k];
     if ((f.paceAt || 0) > (e.paceAt || 0)) for (const k of ['gap', 'last', 'paceAt']) e[k] = f[k];
@@ -2097,7 +2099,15 @@ function mergeIn(far) {
     if (!db.setMod) db.setMod = {};
     const fm = far.setMod || {};
     if (!far.setMod && far.setAt) for (const k of SYNC_SET) if (far.set[k] !== undefined) fm[k] = far.setAt;
+    const both = {};
+    for (const [k, id] of [['sites', h => h], ['customSites', c => siteKey(c.url) || c.url]]) {
+      if (!joining && (fm[k] || db.setMod[k])) continue;
+      const have = db.set[k] || [], seenIds = new Set(have.map(id)), more = (far.set[k] || []).filter(x => !seenIds.has(id(x)));
+      if (!more.length && !(joining && have.length > (far.set[k] || []).length)) continue;
+      both[k] = [...(far.set[k] || []), ...have.filter(x => !(far.set[k] || []).some(y => id(y) === id(x)))];
+    }
     for (const k of SYNC_SET) { if (k === 'hiddenSites' || far.set[k] === undefined || (k === 'bg' && far.set[k] === 'custom')) continue; if ((fm[k] || 0) > (db.setMod[k] || 0)) { db.set[k] = far.set[k]; db.setMod[k] = fm[k]; } }
+    for (const [k, v] of Object.entries(both)) { db.set[k] = v; if (joining) db.setMod[k] = Date.now(); }
     const gone = { ...db.set.hiddenSites };
     for (const [k, v] of Object.entries(far.set.hiddenSites || {})) if (+v?.at > (gone[k]?.at || 0)) gone[k] = v;
     db.set.hiddenSites = Object.fromEntries(Object.entries(gone).sort(([a], [b]) => a.localeCompare(b)));
@@ -2110,31 +2120,92 @@ function mergeIn(far) {
   }
   return moved;
 }
+/* ---------- or in your own free Google (Firebase) project ----------
+   These two values come from the project's web config. They name the project and are not a password;
+   the database rules are what keep the list to your own login. Empty means this is switched off. */
+const FIRE = { apiKey: '', projectId: '' };
+const gkey = v => { try { if (v === null) localStorage.removeItem('tsuzuku.g'); else if (v) localStorage.setItem('tsuzuku.g', JSON.stringify(v)); return JSON.parse(localStorage.getItem('tsuzuku.g')) || {}; } catch { return {}; } };
+const onGoogle = () => !!(FIRE.apiKey && gkey().refresh);
+const fireDocs = () => `projects/${FIRE.projectId}/databases/(default)/documents`;
+async function fireSignIn(email, password) {
+  const r = await http('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + FIRE.apiKey, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) });
+  gkey({ email, uid: r.localId, refresh: r.refreshToken });
+}
+/* The list is cut into parts because one Google document holds at most 1 MB. */
+async function fireStore() {
+  const g = gkey();
+  const t = await http('https://securetoken.googleapis.com/v1/token?key=' + FIRE.apiKey, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: g.refresh }) });
+  const headers = { Authorization: 'Bearer ' + t.id_token, 'Content-Type': 'application/json' }, dir = `${fireDocs()}/users/${g.uid}/data`;
+  return {
+    async read() {
+      const docs = (await http(`https://firestore.googleapis.com/v1/${dir}?pageSize=100`, { headers, cache: 'no-store' }, 25000)).documents || [];
+      const at = Object.fromEntries(docs.map(d => [d.name.split('/').pop(), d.fields])), n = +at.main?.n?.integerValue || 0;
+      return n ? JSON.parse(Array.from({ length: n }, (_, i) => at['p' + i].s.stringValue).join('')) : null;
+    },
+    async write(text) {
+      const parts = text.match(/[\s\S]{1,250000}/g);
+      const put = (id, fields) => ({ update: { name: `${dir}/${id}`, fields } });
+      await http(`https://firestore.googleapis.com/v1/${fireDocs()}:commit`, { method: 'POST', headers, body: JSON.stringify({ writes: [put('main', { n: { integerValue: String(parts.length) } }), ...parts.map((s, i) => put('p' + i, { s: { stringValue: s } }))] }) }, 25000);
+    },
+    done() { if (gkey().refresh) gkey({ ...g, refresh: t.refresh_token, at: Date.now() }); }
+  };
+}
+async function gistStore(c) {
+  const joining = !c.at;
+  const mineGists = (await gh(c.key, '/gists?per_page=100')).filter(g => g.files?.[FILE]).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  if (mineGists[0]) c.id = mineGists[0].id;      // two devices that each made a copy end up on the older one
+  return {
+    joining,
+    async read() {
+      if (c.id) try { const f = (await gh(c.key, '/gists/' + c.id)).files?.[FILE]; return f ? JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content) : null; } catch (e) { if (e.status !== 404) throw e; c.id = ''; }
+      return null;
+    },
+    async write(text) {
+      const body = { description: 'My manga list, kept by the Tsuzuku app', files: { [FILE]: { content: text } } };
+      if (c.id) await gh(c.key, '/gists/' + c.id, 'PATCH', body); else c.id = (await gh(c.key, '/gists', 'POST', { ...body, public: false })).id;
+    },
+    done() { c.at = Date.now(); if (keyring().key === c.key) keyring(c); }
+  };
+}
+function cloudError(e, google) {
+  const why = e.body?.error?.message || '';
+  if (google) {
+    if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/.test(why)) return "That email and password don't match.";
+    if (/TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN/.test(why)) return 'Please sign in again.';
+    if (e.status === 403) return "Google refused. Check the database rules in your Firebase project.";
+    if (e.status) return `Google answered with error ${e.status}${why ? ': ' + why : ''}. It will try again.`;
+  } else {
+    if (e.status === 401) return "GitHub didn't accept that key. It may have expired.";
+    if (e.status === 403 || e.status === 404) return "That key isn't allowed to use gists. Make one with gist ticked.";
+    if (e.status) return `GitHub answered with error ${e.status}. It will try again.`;
+  }
+  return e.kind === 'net' || e.kind === 'limit' ? `Couldn't reach ${google ? 'Google' : 'GitHub'}. It will try again.` : `Syncing hit a problem: ${e.message}`;
+}
+
 async function cloudSync(age = 0) {
-  const c = keyring(); if (!c.key || cloud.busy || Date.now() - cloud.asked < age) return;
-  clearTimeout(cloud.timer); cloud.busy = true; cloud.err = ''; cloud.asked = Date.now(); paintCloud();
+  const c = keyring(), google = onGoogle(); if (!(google || c.key) || cloud.busy || Date.now() - cloud.asked < age) return;
+  clearTimeout(cloud.timer); cloud.timer = 0; cloud.busy = true; cloud.err = ''; cloud.asked = Date.now(); paintCloud();
   try {
-    if (!c.id) c.id = (await gh(c.key, '/gists?per_page=100')).find(g => g.files?.[FILE])?.id || '';
-    let far = null;
-    if (c.id) try { const f = (await gh(c.key, '/gists/' + c.id)).files?.[FILE]; far = f ? JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content) : null; } catch (e) { if (e.status !== 404) throw e; c.id = ''; }
+    const joining = google ? !gkey().at : !c.at;
+    const store = google ? await fireStore() : await gistStore(c);
+    const far = await store.read();
     const setBefore = settingsStamp();
-    stamp(); const moved = far ? mergeIn(far) : 0;
+    stamp(); const moved = far ? mergeIn(far, joining) : 0;
     const setChanged = settingsStamp() !== setBefore;
     const syncSet = {}; for (const k of SYNC_SET) if (db.set[k] !== undefined) syncSet[k] = db.set[k];
     if (!far || printOf(far) !== printOf(db) || JSON.stringify(far.set || {}) !== JSON.stringify(syncSet) || (db.setAt || 0) !== (far.setAt || 0) || JSON.stringify(far.setMod || {}) !== JSON.stringify(db.setMod || {})) {
-      const body = { description: 'My manga list, kept by the Tsuzuku app', files: { [FILE]: { content: JSON.stringify({ v: 1, lib: db.lib, log: db.log, gone: db.gone, set: syncSet, setAt: db.setAt || 0, setMod: db.setMod || {} }) } } };
-      if (c.id) await gh(c.key, '/gists/' + c.id, 'PATCH', body); else c.id = (await gh(c.key, '/gists', 'POST', { ...body, public: false })).id;
+      await store.write(JSON.stringify({ v: 1, lib: db.lib, log: db.log, gone: db.gone, set: syncSet, setAt: db.setAt || 0, setMod: db.setMod || {} }));
     }
-    c.at = Date.now(); if (keyring().key === c.key) keyring(c); save(true); badge(); paintNav();
+    store.done(); save(true); badge(); paintNav();
     _setSnap = settingsStamp();
     if (setChanged) { applyMode(); applyBg(); }
     if (moved || setChanged) { if (sheetOn() || book || win) state.dirty = true; else render(); }
-  } catch (e) { cloud.err = e.status === 401 ? "GitHub didn't accept that key. It may have expired." : e.status === 403 || e.status === 404 ? "That key isn't allowed to use gists. Make one with gist ticked." : "Couldn't reach GitHub. It will try again."; }
+  } catch (e) { cloud.err = cloudError(e, google); }
   cloud.busy = false; paintCloud();
   if (cloud.again) { cloud.again = false; nudge(); }
 }
 /* A change was made here: send it on shortly, once the tapping stops. */
-function nudge() { if (!keyring().key) return; if (cloud.busy) { cloud.again = true; return; } clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudSync, 5000); }
+function nudge() { if (!keyring().key && !onGoogle()) return; if (cloud.busy) { cloud.again = true; return; } clearTimeout(cloud.timer); cloud.timer = setTimeout(() => { cloud.timer = 0; cloudSync(); }, 1500); }
 function nudgeSet() {
   const now = Date.now(), cur = {}, prev = JSON.parse(_setSnap);
   for (const k of SYNC_SET) if (db.set[k] !== undefined) cur[k] = db.set[k];
@@ -2143,6 +2214,12 @@ function nudgeSet() {
   db.setAt = now; _setSnap = JSON.stringify(cur); nudge();
 }
 function cloudHtml() {
+  if (!FIRE.apiKey) return gistHtml();
+  const g = gkey(), note = cloud.err ? `<div class="note"><h3>${esc(cloud.err)}</h3></div>` : '';
+  if (g.refresh) return `<p class="lede" style="padding-bottom:10px" role="status">${cloud.busy ? 'Syncing.' : cloud.err ? esc(cloud.err) : `On. Last synced ${ago(g.at || Date.now())}.`} Signed in as ${esc(g.email)}. Sign in the same way on your other device.</p><div class="acts"><button class="btn solid" data-act="cloudnow">Sync now</button><button class="btn" data-act="gout">Sign out on this device</button></div>`;
+  return `<p class="lede" style="padding-bottom:10px">Sign in with the email and password you made in your Firebase project, and your devices stay matched.</p>${note}<form class="stack" data-form="fire"><label class="field"><span class="vh">Email</span><input name="e" type="email" placeholder="Email" autocomplete="username" autocapitalize="off" spellcheck="false" required></label><label class="field"><span class="vh">Password</span><input name="p" type="password" placeholder="Password" autocomplete="current-password" required></label><button class="btn solid">Sign in</button></form>`;
+}
+function gistHtml() {
   const c = keyring();
   if (c.key) return `<p class="lede" style="padding-bottom:10px" role="status">${cloud.busy ? 'Syncing with your GitHub.' : cloud.err ? esc(cloud.err) : `On. Last synced ${ago(c.at || Date.now())}.`} Do the same on your other device, with a key of its own or this one, and both share this list.</p>${c.id ? `<p class="lede" style="padding:4px 0 10px;font-size:13px">Gist ID <code style="user-select:all;font-size:12px">${esc(c.id)}</code> <button class="btn" style="font-size:11px;padding:2px 8px;vertical-align:middle" data-act="copygist">Copy</button></p>` : ''}<div class="acts"><button class="btn solid" data-act="cloudnow">Sync now</button><button class="btn" data-act="cloudoff">Turn off on this device</button></div>`;
   return `<p class="lede" style="padding-bottom:10px">Your list can live in a secret gist (an unlisted note) on your own GitHub, so your phone and computer always match. <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Tsuzuku" target="_blank" rel="noopener">Make a key on GitHub</a>: pick how long it lasts, tap Generate token and copy it. Paste it here, then do the same on your other device.</p>${cloud.err ? `<div class="note"><h3>${esc(cloud.err)}</h3></div>` : ''}<form class="line" data-form="cloud"><label class="field"><span class="vh">GitHub key</span><input name="k" type="password" placeholder="Paste the key" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="btn solid">Turn on</button></form>`;
@@ -2582,9 +2659,9 @@ const act = {
   impsee: seeImport, impdone: importDone, impagain: () => { const j = state.imp; if (j?.retry?.length && !j.busy) match(j); },
   export: exportList, tip: () => { db.set.tip = true; save(); render(); },
   install: async () => { const i = installer; if (!i) return; i.prompt(); if ((await i.userChoice)?.outcome === 'accepted') installer = null; },
-  cloudnow: () => cloudSync(), copygist: () => { const id = keyring().id; if (id) navigator.clipboard.writeText(id).then(() => toast('Gist ID copied.')).catch(() => toast('Could not copy. Select the ID and copy it by hand.')); }, cloudoff: () => { disableAlerts().catch(() => {}); keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); paintAlerts(); toast('Off. The copy on your GitHub is still there.'); },
+  cloudnow: () => cloudSync(), gout: () => { gkey(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); toast('Signed out. Your list stays on this device.'); }, copygist: () => { const id = keyring().id; if (id) navigator.clipboard.writeText(id).then(() => toast('Gist ID copied.')).catch(() => toast('Could not copy. Select the ID and copy it by hand.')); }, cloudoff: () => { disableAlerts().catch(() => {}); keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); paintAlerts(); toast('Off. The copy on your GitHub is still there.'); },
   alerton: () => enableAlerts(), alertoff: () => disableAlerts(),
-  wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.c.charts', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
+  wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.c.charts', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); gkey(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
   readin: b => { state.win = { id: +b.dataset.id, u: b.dataset.u }; go('w-' + b.dataset.id); }, closewin: leaveWin,
   wprev: () => { const e = win && mine(win.id); if (e && win.n > 1) navigateChapter(e, Math.ceil(win.n) - 1); },
   wnext: () => { const e = win && mine(win.id); if (!e) return; const n = Math.floor(win.n) + 1, top = newest(e); if (top && n > top) return; if (win.n > e.ch) setChapter(e.id, win.n, { say: false }); win.ch = e.ch; navigateChapter(e, n); },
@@ -2654,6 +2731,7 @@ document.addEventListener('input', ev => {
 });
 document.addEventListener('submit', ev => {
   const f = ev.target; if (!f.dataset.form) return; ev.preventDefault();
+  if (f.dataset.form === 'fire') { const email = f.elements.e.value.trim(), password = f.elements.p.value; if (email && password) { document.activeElement?.blur(); fireSignIn(email, password).then(() => { cloud.asked = 0; return cloudSync().then(() => { if (!cloud.err) toast('Signed in. Your list is saved.'); }); }, e => { cloud.err = cloudError(e, true); paintCloud(); }); } }
   if (f.dataset.form === 'cloud') { const key = f.elements.k.value.trim(); if (key) { keyring({ key }); cloud.asked = 0; document.activeElement?.blur(); cloudSync().then(() => { if (!cloud.err) toast('Your list is on your GitHub now.'); else if (/accept|allowed/.test(cloud.err)) { keyring(null); paintCloud(); } }); } }
   if (f.dataset.form === 'anilist') { importAniList(f.elements.u.value); document.activeElement?.blur(); }
   if (f.dataset.form === 'link') { let u = f.elements.u.value.trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; const e = mine(+f.dataset.id); try { if (u) new URL(u); const got = u && learnSite(u, e.t); if (got?.kind === 'search') { save(); state.dirty = true; if (location.hash === '#q-' + e.id) showReadSheet(e.id); else paintLinks(e.id, known.get(e.id)); return toast(`${got.name} now searches by title for every manga`); } e.link = u; if (u && isGone(u)) { markSite(siteKey(u), false); nudgeSet(); } save(); state.dirty = true; if (u && !e.ch && chapterIn(u) > 1) setChapter(e.id, Math.ceil(chapterIn(u)) - 1, { say: false, counts: false }); if (location.hash === '#q-' + e.id) showReadSheet(e.id); else { paintLinks(e.id, known.get(e.id)); paintTrack(e.id); } toast(got ? `${got.name} now opens every manga by its title` : u ? 'Your Read button opens that link now' : 'Link removed'); } catch { toast("That doesn't look like a web address."); } }
@@ -2684,7 +2762,10 @@ addEventListener('storage', ev => {
   else if (ev.key === KEY) catchUp();
 });
 addEventListener('focus', backFromReading);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { catchUp(); backFromReading(); cloudSync(60e3); follow(); lookAhead(); paintStatus(); if ($('#charts') && chartsOld()) { charts.err = null; showCharts(); } if (Date.now() - db.at.check > 3 * HOUR) check(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && cloud.timer) cloudSync(); });
+addEventListener('focus', () => cloudSync(15e3));
+setInterval(() => { if (document.visibilityState === 'visible') cloudSync(55e3); }, 60e3);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { catchUp(); backFromReading(); cloudSync(5e3); follow(); lookAhead(); paintStatus(); if ($('#charts') && chartsOld()) { charts.err = null; showCharts(); } if (Date.now() - db.at.check > 3 * HOUR) check(); } });
 
 $('#logo').innerHTML = wordmark;
 $('#sync').innerHTML = ico('sync');
