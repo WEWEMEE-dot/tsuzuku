@@ -2235,8 +2235,8 @@ const paintCloud = () => { const b = $('#cloud'); if (b) b.innerHTML = cloudHtml
 const alertState = { sub: null, checking: false };
 
 function alertsHtml() {
-  const c = keyring();
-  if (!c.key) return '<p class="lede">Turn on syncing above first. Alerts need your list on GitHub to work.</p>';
+  const c = keyring(), google = onGoogle();
+  if (!c.key && !google) return '<p class="lede">Turn on syncing above first. Alerts need your list saved online to work.</p>';
   if (!standalone() && /iPhone|iPad/.test(navigator.userAgent)) return '<p class="lede">Add this app to your Home Screen first, then come back here to turn on alerts.</p>';
   if (!('PushManager' in window)) return '<p class="lede">This browser doesn\'t support push notifications.</p>';
   if (Notification.permission === 'denied') return '<p class="lede">Notifications are blocked. Allow them in your browser settings to get alerts.</p>';
@@ -2267,8 +2267,36 @@ function topReadSeries() {
   return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => mine(+id)).filter(Boolean);
 }
 
+async function loadAlertData() {
+  const google = onGoogle();
+  if (google) {
+    const store = await fireStore();
+    const g = gkey();
+    try {
+      const doc = await http(`https://firestore.googleapis.com/v1/${fireDocs()}/users/${g.uid}/data/alerts`, { headers: { Authorization: 'Bearer ' + (await http('https://securetoken.googleapis.com/v1/token?key=' + FIRE.apiKey, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: g.refresh }) })).id_token }, cache: 'no-store' }, 15000);
+      if (doc.fields?.s?.stringValue) return { data: JSON.parse(doc.fields.s.stringValue), backend: 'fire' };
+    } catch { /* no alert doc yet */ }
+    return { data: null, backend: 'fire' };
+  }
+  const c = keyring(); if (!c.key || !c.id) return { data: null, backend: 'gist' };
+  const gist = await gh(c.key, '/gists/' + c.id);
+  const alertFile = gist.files?.[ALERTS_FILE];
+  return { data: alertFile ? JSON.parse(alertFile.truncated ? await (await fetch(alertFile.raw_url)).text() : alertFile.content) : null, backend: 'gist' };
+}
+async function saveAlertData(alertData, backend) {
+  if (backend === 'fire') {
+    const g = gkey();
+    const t = await http('https://securetoken.googleapis.com/v1/token?key=' + FIRE.apiKey, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: g.refresh }) });
+    const headers = { Authorization: 'Bearer ' + t.id_token, 'Content-Type': 'application/json' };
+    const path = `${fireDocs()}/users/${g.uid}/data/alerts`;
+    await http(`https://firestore.googleapis.com/v1/${path}?updateMask.fieldPaths=s`, { method: 'PATCH', headers, body: JSON.stringify({ fields: { s: { stringValue: JSON.stringify(alertData) } } }) }, 15000);
+  } else {
+    const c = keyring();
+    await gh(c.key, '/gists/' + c.id, 'PATCH', { files: { [ALERTS_FILE]: { content: JSON.stringify(alertData) } } });
+  }
+}
 async function enableAlerts() {
-  const c = keyring(); if (!c.key) return;
+  const c = keyring(), google = onGoogle(); if (!c.key && !google) return;
   try {
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') { toast('Notifications were not allowed.'); return; }
@@ -2276,9 +2304,8 @@ async function enableAlerts() {
     const reg = await navigator.serviceWorker.ready;
     let vapidKeys = null;
 
-    const gist = await gh(c.key, '/gists/' + c.id);
-    const alertFile = gist.files?.[ALERTS_FILE];
-    let alertData = alertFile ? JSON.parse(alertFile.truncated ? await (await fetch(alertFile.raw_url)).text() : alertFile.content) : null;
+    const { data: existing, backend } = await loadAlertData();
+    let alertData = existing;
 
     if (alertData?.vapid?.pub && alertData?.vapid?.private) {
       vapidKeys = alertData.vapid;
@@ -2305,8 +2332,7 @@ async function enableAlerts() {
     alertData.devices = alertData.devices || {};
     alertData.devices[devId] = { sub: sub.toJSON(), at: Date.now() };
 
-    const body = { files: { [ALERTS_FILE]: { content: JSON.stringify(alertData) } } };
-    await gh(c.key, '/gists/' + c.id, 'PATCH', body);
+    await saveAlertData(alertData, backend);
 
     alertState.sub = sub;
     paintAlerts();
@@ -2321,23 +2347,14 @@ async function disableAlerts() {
     if (sub) await sub.unsubscribe();
     alertState.sub = null;
 
-    const c = keyring();
-    if (c.key && c.id) {
-      try {
-        const gist = await gh(c.key, '/gists/' + c.id);
-        const alertFile = gist.files?.[ALERTS_FILE];
-        if (alertFile) {
-          const alertData = JSON.parse(alertFile.truncated ? await (await fetch(alertFile.raw_url)).text() : alertFile.content);
-          if (alertData.devices) {
-            if (sub) {
-              const devId = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(sub.endpoint))))).slice(0, 12);
-              delete alertData.devices[devId];
-            }
-            await gh(c.key, '/gists/' + c.id, 'PATCH', { files: { [ALERTS_FILE]: { content: JSON.stringify(alertData) } } });
-          }
-        }
-      } catch { /* best effort */ }
-    }
+    try {
+      const { data: alertData, backend } = await loadAlertData();
+      if (alertData?.devices && sub) {
+        const devId = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(sub.endpoint))))).slice(0, 12);
+        delete alertData.devices[devId];
+        await saveAlertData(alertData, backend);
+      }
+    } catch { /* best effort */ }
     paintAlerts();
     toast('Alerts are off on this device.');
   } catch { toast('Could not turn off alerts.'); }
@@ -2669,7 +2686,7 @@ const act = {
   impsee: seeImport, impdone: importDone, impagain: () => { const j = state.imp; if (j?.retry?.length && !j.busy) match(j); },
   export: exportList, tip: () => { db.set.tip = true; save(); render(); },
   install: async () => { const i = installer; if (!i) return; i.prompt(); if ((await i.userChoice)?.outcome === 'accepted') installer = null; },
-  cloudnow: () => cloudSync(), gout: () => { gkey(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); toast('Signed out. Your list stays on this device.'); }, copygist: () => { const id = keyring().id; if (id) navigator.clipboard.writeText(id).then(() => toast('Gist ID copied.')).catch(() => toast('Could not copy. Select the ID and copy it by hand.')); }, cloudoff: () => { disableAlerts().catch(() => {}); keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); paintAlerts(); toast('Off. The copy on your GitHub is still there.'); },
+  cloudnow: () => cloudSync(), gout: () => { disableAlerts().catch(() => {}); gkey(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); paintAlerts(); toast('Signed out. Your list stays on this device.'); }, copygist: () => { const id = keyring().id; if (id) navigator.clipboard.writeText(id).then(() => toast('Gist ID copied.')).catch(() => toast('Could not copy. Select the ID and copy it by hand.')); }, cloudoff: () => { disableAlerts().catch(() => {}); keyring(null); cloud.err = ''; clearTimeout(cloud.timer); paintCloud(); paintAlerts(); toast('Off. The copy on your GitHub is still there.'); },
   alerton: () => enableAlerts(), alertoff: () => disableAlerts(),
   wipe: b => { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to delete your list and files'; b.style.color = 'var(--spot)'; return; } localStorage.removeItem(KEY); for (const k of ['tsuzuku.c.fresh', 'tsuzuku.c.charts', 'tsuzuku.imp']) localStorage.removeItem(k); if (state.imp) state.imp.stop = true; state.imp = null; keyring(null); gkey(null); indexedDB.deleteDatabase('tsuzuku'); db = blank(); files = []; state.picks.clear(); state.dirty = true; closeTop(); toast('Everything was deleted.'); },
   readin: b => { state.win = { id: +b.dataset.id, u: b.dataset.u }; go('w-' + b.dataset.id); }, closewin: leaveWin,

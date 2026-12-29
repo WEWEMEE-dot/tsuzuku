@@ -21,3 +21,5 @@ jobs:
       - run: node alerts/check.mjs
         env:
           TSUZUKU_GIST: ${{ secrets.TSUZUKU_GIST }}
+          TSUZUKU_FIRE_EMAIL: ${{ secrets.TSUZUKU_FIRE_EMAIL }}
+          TSUZUKU_FIRE_PASSWORD: ${{ secrets.TSUZUKU_FIRE_PASSWORD }}
