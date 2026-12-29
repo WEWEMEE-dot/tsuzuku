@@ -1397,7 +1397,7 @@ function chartsHtml() {
     const on = state.pop[key], list = v?.[on]?.filter(f => !(db.set.safe && f.racy));
     return `<section class="top"><h2 class="sec">${c.title}</h2><div class="chips" role="group" aria-label="${c.title}">${Object.entries(c.picks).map(([k, [n]]) => `<button class="chip" data-act="chart" data-c="${key}" data-k="${k}" aria-pressed="${on === k}">${n}</button>`).join('')}</div>
       <p class="lede" style="margin-bottom:10px">${c.say(c.picks[on][1])}</p>
-      ${!v ? `<ul class="strip ranked wait">${'<li><div class="cov"></div></li>'.repeat(8)}</ul>` : list.length ? `<ul class="strip ranked">${list.map(card).join('')}</ul>` : '<p class="lede">Nothing here yet.</p>'}</section>`;
+      ${!v || !list ? `<ul class="strip ranked wait">${'<li><div class="cov"></div></li>'.repeat(8)}</ul>` : list.length ? `<ul class="strip ranked">${list.map(card).join('')}</ul>` : '<p class="lede">Nothing here yet.</p>'}</section>`;
   }).join('') + (v ? `<p class="status" style="margin-top:22px">${charts.err ? "Couldn't refresh just now. " : ''}From AniList readers. Updated ${ago(charts.at)}, refreshed every 12 hours.</p>` : '');
 }
 async function showCharts() {
