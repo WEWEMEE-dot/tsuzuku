@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Tsuzuku alert check — runs as a GitHub Actions scheduled job.
-   Reads the user's gist (synced library + alert config), checks for new chapters,
-   and sends Web Push notifications for favorites and most-read series.
+   Reads the user's synced library + alert config (Firebase or gist), checks for new
+   chapters, and sends Web Push notifications for favorites and most-read series.
    Logs are public: never print titles, IDs, URLs, endpoints or error bodies. */
 
 import { createHash, createHmac, createCipheriv, createDecipheriv, randomBytes, webcrypto } from 'node:crypto';
@@ -10,12 +10,17 @@ import { existsSync } from 'node:fs';
 
 const GIST_ID = process.env.TSUZUKU_GIST;
 const GH_TOKEN = process.env.GITHUB_TOKEN;
+const FIRE_EMAIL = process.env.TSUZUKU_FIRE_EMAIL;
+const FIRE_PASSWORD = process.env.TSUZUKU_FIRE_PASSWORD;
+const FIRE_API_KEY = 'AIzaSyDlA0YVlkPRS1bMaqhxngDY2zFHSUCsV1A';
+const FIRE_PROJECT = 'manga-sync-b9fac';
 const ALERTS_FILE = 'tsuzuku-alerts.json';
 const LIB_FILE = 'tsuzuku.json';
 const STATE_DIR = '/tmp/alert-state';
 const STATE_FILE = `${STATE_DIR}/state.enc`;
 
-if (!GIST_ID) { console.log('No gist configured.'); process.exit(0); }
+const useFire = !!(FIRE_EMAIL && FIRE_PASSWORD);
+if (!useFire && !GIST_ID) { console.log('No data source configured.'); process.exit(0); }
 
 async function ghFetch(path, opts = {}) {
   const headers = { Accept: 'application/vnd.github+json', ...(opts.headers || {}) };
@@ -23,6 +28,28 @@ async function ghFetch(path, opts = {}) {
   const r = await fetch(`https://api.github.com${path}`, { ...opts, headers });
   if (!r.ok) throw new Error(`GitHub ${r.status}`);
   return r.json();
+}
+
+async function fireAuth() {
+  const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + FIRE_API_KEY, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: FIRE_EMAIL, password: FIRE_PASSWORD, returnSecureToken: true })
+  });
+  if (!r.ok) throw new Error(`Firebase auth ${r.status}`);
+  const d = await r.json();
+  return { uid: d.localId, token: d.idToken };
+}
+
+async function loadFirebase() {
+  const { uid, token } = await fireAuth();
+  const headers = { Authorization: 'Bearer ' + token };
+  const dir = `projects/${FIRE_PROJECT}/databases/(default)/documents/users/${uid}/data`;
+  const docs = (await (await fetch(`https://firestore.googleapis.com/v1/${dir}?pageSize=100`, { headers })).json()).documents || [];
+  const at = Object.fromEntries(docs.map(d => [d.name.split('/').pop(), d.fields]));
+  const n = +at.main?.n?.integerValue || 0;
+  const lib = n ? JSON.parse(Array.from({ length: n }, (_, i) => at['p' + i].s.stringValue).join('')) : null;
+  const alerts = at.alerts?.s?.stringValue ? JSON.parse(at.alerts.s.stringValue) : null;
+  return { lib, alerts, uid };
 }
 
 async function loadGist() {
@@ -34,8 +61,8 @@ async function loadGist() {
   return { lib, alerts };
 }
 
-function deriveKey(gistId, vapidPrivateJwk) {
-  const seed = `${gistId}:${JSON.stringify(vapidPrivateJwk)}`;
+function deriveKey(id, vapidPrivateJwk) {
+  const seed = `${id}:${JSON.stringify(vapidPrivateJwk)}`;
   return createHash('sha256').update(seed).digest();
 }
 
@@ -250,8 +277,8 @@ function base64urlDecode(str) {
 
 /* ---- main ---- */
 async function main() {
-  console.log('Loading gist.');
-  const { lib: libData, alerts: alertsData } = await loadGist();
+  console.log(useFire ? 'Loading from Firebase.' : 'Loading gist.');
+  const { lib: libData, alerts: alertsData, uid } = useFire ? await loadFirebase() : await loadGist();
   if (!libData?.lib) { console.log('No library found.'); return; }
   if (!alertsData?.vapid?.pub) { console.log('Alerts not configured.'); return; }
 
@@ -265,7 +292,8 @@ async function main() {
   if (!toCheck.length) { console.log('No series to check.'); return; }
   console.log(`Checking ${toCheck.length} series.`);
 
-  const encKey = deriveKey(GIST_ID, alertsData.vapid.private);
+  const stateId = useFire ? uid : GIST_ID;
+  const encKey = deriveKey(stateId, alertsData.vapid.private);
   let prev = {};
   try {
     if (existsSync(STATE_FILE)) {
