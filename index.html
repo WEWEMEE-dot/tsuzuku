@@ -2787,7 +2787,7 @@ if (entries().length && Date.now() - db.at.check > 2 * HOUR) check(); else setTi
 navigator.storage?.persist?.().catch?.(() => {});
 if ('serviceWorker' in navigator && isSecureContext && /^http/.test(location.protocol)) navigator.serviceWorker.register('./sw.js').then(() => checkAlertSub()).catch(() => {});
 
-window.tsuzuku = { newestFrom, settle, norm, parseCsv, zipPages, paceOf, nextUp, mergeIn, cloudSync, follow, whereToRead, get db() { return db; } };   // handy for testing in the console
+window.tsuzuku = { newestFrom, settle, norm, parseCsv, zipPages, paceOf, nextUp, mergeIn, cloudSync, cloudError, follow, whereToRead, slugOf, customSearchUrl, chapterUrl, get db() { return db; } };   // handy for testing in the console
 })();
 
 </script>
