@@ -47,8 +47,8 @@ html[data-mode=dark][data-tab=settings]{--stock:#1c1917;--sheet:#292524;--ink:#e
 
 html[data-bg=color]{--stock:var(--bg-color,#f7b6c5);--sheet:color-mix(in srgb,var(--stock) 85%,#fff)}
 html[data-mode=dark][data-bg=color]{--sheet:color-mix(in srgb,var(--stock) 70%,#000)}
-html[data-bg-dark=true][data-bg=color]{--ink:#f5e6ea;--spot:#ff86a0;--onspot:#1a0a1c;--bar:color-mix(in srgb,var(--stock) 30%,#000);--onbar:#f5e6ea;--sheet:color-mix(in srgb,var(--stock) 70%,#000)}
-html[data-bg-dark=false][data-bg=color]{--ink:#1a0a1c;--spot:#a30b31;--onspot:#fff;--bar:var(--ink);--onbar:var(--stock);--sheet:color-mix(in srgb,var(--stock) 85%,#fff)}
+html[data-bg-dark=true][data-bg=color]{--ink:#fff;--soft:#fff;--spot:#fff;--onspot:#000;--bar:color-mix(in srgb,var(--stock) 30%,#000);--onbar:#fff;--sheet:color-mix(in srgb,var(--stock) 70%,#000);color-scheme:dark}
+html[data-bg-dark=false][data-bg=color]{--ink:#000;--soft:#000;--spot:#000;--onspot:#fff;--bar:#000;--onbar:var(--stock);--sheet:color-mix(in srgb,var(--stock) 85%,#fff);color-scheme:light}
 html[data-bg=custom]{--stock:transparent}
 html{--soft:color-mix(in srgb,var(--ink) 74%,var(--stock));--line:color-mix(in srgb,var(--ink) 24%,var(--stock));--tone:color-mix(in srgb,var(--ink) 11%,var(--stock));
   --big:"Dela Gothic One","Hiragino Sans","Arial Black",sans-serif;
@@ -59,7 +59,7 @@ body{margin:0;background:var(--stock);color:var(--ink);font:500 16px/1.45 "Zen K
 #bgimg{position:fixed;inset:0;z-index:-2;background-size:cover;background-position:center;background-attachment:fixed;display:none}
 html[data-bg=custom] #bgimg{display:block}
 html[data-bg=custom] body{background:transparent}
-html[data-bg=custom] #nav,html[data-bg=custom] .pane,html[data-bg=custom] .phead{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+html[data-bg=custom] .pane,html[data-bg=custom] .phead{background:color-mix(in srgb,var(--sheet) 82%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
 html[data-bg=custom] #nav{background:color-mix(in srgb,var(--bar) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 html[data-bg=custom] .sheet{background:color-mix(in srgb,var(--sheet) 95%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
 html[data-bg=custom] .card{background:color-mix(in srgb,var(--sheet) 90%,transparent)}
