@@ -679,7 +679,7 @@ function norm(d) {
   const tags = (d.tags_v2 || d.tags || []).filter(t => t && t.id && !t.is_spoiler);
   const s = {
     id: d.id, al: d.source?.anilist?.id || null, mal: d.source?.my_anime_list?.id || null,
-    t: d.title || by(/^en$/, 1) || by(/^en$/) || by(/-Latn$/, 1) || by(/-Latn$/) || T.find(t => t.is_primary)?.title || T[0]?.title || 'Untitled',
+    t: by(/^en$/, 1) || by(/^en$/) || d.title || by(/-Latn$/, 1) || by(/-Latn$/) || T.find(t => t.is_primary)?.title || T[0]?.title || 'Untitled',
     nt: d.native_title || T.find(t => t.traits?.includes('native') && !/Latn/.test(t.language))?.title || '',
     rt: d.romanized_title || by(/-Latn$/, 1) || '',
     type: d.type || 'manga', st: d.status || 'unknown', ch: num(d.total_chapters), vol: num(d.final_volume),
@@ -1346,7 +1346,7 @@ function results() {
   if (state.tab === 'browse') {
     const q = state.q.trim(), F = state.filt, o = q ? { q } : { sort_by: F.sort };
     if (F.st) o.status = F.st; if (F.from) o.published_start_date_lower = F.from; if (F.tags.length) o.tag = F.tags;
-    return feedBox(feed(`find|${JSON.stringify(o)}|${db.set.kind}|${db.set.safe}|${db.set.adult}`, p => listUrl(o, p)), smallCard, '', q ? `Nothing called “${q}”. Try the Japanese or Korean title, or fewer words.` : 'Nothing matches all of those. Remove a filter.');
+    return feedBox(feed(`find|${JSON.stringify(o)}|${db.set.kind}|${db.set.safe}|${db.set.adult}`, p => listUrl(o, p)), smallCard, '', q ? `Nothing called “${q}”. Try the English title, or fewer words.` : 'Nothing matches all of those. Remove a filter.');
   }
   const S = state.shelf, find = squash(state.find);
   const by = { unread: (a, b) => left(b) > 0 && left(a) > 0 ? left(a) - left(b) || a.t.localeCompare(b.t) : (left(b) > 0) - (left(a) > 0) || a.t.localeCompare(b.t), read: (a, b) => (b.read || 0) - (a.read || 0), title: (a, b) => a.t.localeCompare(b.t), added: (a, b) => b.added - a.added, score: (a, b) => b.score - a.score || a.t.localeCompare(b.t) }[db.set.sort];
